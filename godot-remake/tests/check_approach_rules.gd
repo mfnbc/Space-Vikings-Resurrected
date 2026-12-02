@@ -224,6 +224,6 @@ func _planet() -> void:
 	_near("and the supplies are the whole of what is paid in, with room in the ship", terms.supplies, ApproachRules.RESUPPLY)
 	var full := ApproachRules.tribute_terms(menace.LOW, 90, 61.0)
 	_near("a ship nearly full takes only what it will hold", full.supplies, ApproachRules.ENERGY_FULL - (61.0 - full.drain), 1e-9)
-	var spent := ApproachRules.tribute_terms(menace.LOW, 90, 4.0)
+	var spent := ApproachRules.tribute_terms(menace.LOW, 90, 1.2)
 	_is("a ship too low to get there and keep a point cannot take it", not spent.reachable)
 	_is("and is paid nothing", spent.credits == 0.0 and spent.supplies == 0.0)

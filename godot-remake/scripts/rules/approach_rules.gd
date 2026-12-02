@@ -44,10 +44,10 @@ const ENERGY_FULL := 62.0
 const TRIBUTE_RATE := 10.0
 ## Energy a planet pays in with the tribute, from the stock at its outpost.
 const RESUPPLY := 20.0
-## The burn to match and dock with an outpost out of the well, after slinging round the planet to
-## get there (a share of the arrival speed). A generic figure until outposts are placed (an asteroid, or
-## another station beyond the well): the slingshot is taken as free and the matching is what is paid.
-const OUTPOST_DV := 2.5
+## The ship's own burn to dock with an outpost's tender: a trim only. The tender comes out to the ship
+## and does the matching (it is light and the ship is massive, so the lighter craft does the work, and
+## its cost is the planet's, not ours). A generic figure until outposts are placed.
+const OUTPOST_DV := 0.15
 
 ## What each planet does, by how much the pass frightens it (rows: distant, close, low) and by
 ## how strong it is (columns: weak, middling, strong).
@@ -243,7 +243,7 @@ static func tribute(pass_menace: int, population: int) -> float:
 	return float(population) * TRIBUTE_RATE * float(pass_menace)
 
 
-## Energy to get to the outpost out of the well and dock with it.
+## Energy for the ship's trim to dock with the outpost's tender, which does the matching.
 static func outpost_cost(energy: float) -> float:
 	return energy_cost(OUTPOST_DV, energy)
 
