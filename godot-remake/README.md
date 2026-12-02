@@ -375,7 +375,11 @@ radii) and a menu of passes is put up on the console, numbered as the radar plot
 reads out its burn in energy, how long it keeps the ship near enough to act on the planet, and
 whether it goes through the defender's shell; the track the jump left is free, the others cost the
 nudge to the aim. The pick is paid for, flown as a film on the radar (slow near the planet), and the
-planet answers: it invites the ship to stay, pays tribute to see it go, or shuts its doors.
+planet answers: it invites the ship to stay, pays tribute to see it go, or shuts its doors. The
+tribute is not taken by landing: the ship slings round and docks at an outpost out of the well as
+a gesture of good will, which costs a generic burn (`OUTPOST_DV`) in energy, and the outpost's stock
+pays back credits and energy ("you accepted the tribute"); a ship without the energy to get there is
+paid nothing.
 `scripts/rules/approach_rules.gd` is the rules, in `orbit_rules.gd`'s units, and is held to the
 textbook and to a stepped flight of each track by `check_approach_rules`, not to a recording.
 Everything is a first cut: the numbers (`ARRIVAL_SPEED`, `SHIP`, `PLANET`, the table of

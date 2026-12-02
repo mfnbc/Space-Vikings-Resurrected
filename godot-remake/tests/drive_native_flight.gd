@@ -279,6 +279,29 @@ func _drive() -> void:
 	await _until(func() -> bool: return not poor_console.active(), 60 * 10)
 	_check("the free pass costs nothing", not poor_console.active() and GameState.ship_energy >= 1.5)
 
+	# a weak planet with people, met by a low pass: it pays tribute, taken at its outpost
+	GameState.current_planet = 4
+	GameState.load_planet_record(4)
+	GameState.ship_energy = 60.0
+	GameState.credits = 1000.0
+	GameState.arriving = true
+	GameState.goto_scene(FLIGHT)
+	await _frames(3)
+	var weak := get_tree().current_scene
+	var weak_console: Node = weak.get("_console")
+	weak_console.pace = 0.04
+	await _until(func() -> bool: return weak_console.active(), 60 * 3)
+	var weak_cards: Array = weak.get("_radar").approach.get("cards", [])
+	var last := weak_cards.size() - 1
+	_tap(KEY_0 + last + 1) # the skim: the lowest
+	await _until(func() -> bool: return not weak_console.active(), 60 * 10)
+	var asked: Dictionary = GameState.last_approach
+	_check("a weak planet with people, a skim: it pays tribute", asked.get("reaction", -1) == 1)
+	_check("the credits come (%d)" % asked.get("tribute", 0), GameState.credits == 1000.0 + asked.get("tribute", 0.0) and asked.get("tribute", 0.0) > 0.0)
+	var expected: float = 60.0 - weak_cards[last].energy - asked.get("drain", 0.0) + asked.get("supplies", 0.0)
+	_check("with the trip to the outpost taken and its stock added (drain %.1f, supplies %.1f)" % [asked.get("drain", 0.0), asked.get("supplies", 0.0)],
+			absf(GameState.ship_energy - expected) < 1e-6 and asked.get("drain", 0.0) > 0.0)
+
 	# down to the planet and up again: one flight over one planet, the ship never moved by it
 	await _flight(func() -> void:
 		GameState.ship_x = 0

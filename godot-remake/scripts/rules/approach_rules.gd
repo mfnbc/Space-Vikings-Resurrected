@@ -40,8 +40,12 @@ const MINUTES := 90.0 / TAU
 const ENERGY_FULL := 62.0
 ## Credits a planet pays for each of its population, for each level of fright.
 const TRIBUTE_RATE := 10.0
-## Energy a planet pays in with the tribute: supplies to see the ship off.
-const RESUPPLY := 6.0
+## Energy a planet pays in with the tribute, from the stock at its outpost.
+const RESUPPLY := 20.0
+## The burn to match and dock with an outpost out of the well, after slinging round the planet to
+## get there. A generic figure until outposts are placed (an asteroid, or another station beyond the
+## well): the slingshot is taken as free and the matching is what is paid.
+const OUTPOST_DV := 0.15
 
 ## What each planet does, by how much the pass frightens it (rows: distant, close, low) and by
 ## how strong it is (columns: weak, middling, strong).
@@ -217,3 +221,23 @@ static func reaction(pass_menace: int, tier: int, population: int, surrendered: 
 ## The credits a planet pays to be left alone.
 static func tribute(pass_menace: int, population: int) -> float:
 	return float(population) * TRIBUTE_RATE * float(pass_menace)
+
+
+## Energy to get to the outpost out of the well and dock with it.
+static func outpost_cost(energy: float) -> float:
+	return energy_cost(OUTPOST_DV, energy)
+
+
+## What accepting a tribute comes to. The ship does not land: it goes to the planet's outpost out of the
+## well, as a gesture of good will, and takes what is paid there. {"reachable" (it has the energy to get
+## there and still hold a point), "drain" (energy spent getting there), "credits", "supplies" (energy
+## paid in, up to what the ship holds)}; a tribute that cannot be reached is paid nothing.
+static func tribute_terms(pass_menace: int, population: int, energy: float) -> Dictionary:
+	var drain := outpost_cost(energy)
+	var reachable := energy - drain >= 1.0
+	var supplies := clampf(ENERGY_FULL - (energy - drain), 0.0, RESUPPLY)
+	return {
+		"reachable": reachable, "drain": drain,
+		"credits": tribute(pass_menace, population) if reachable else 0.0,
+		"supplies": supplies if reachable else 0.0,
+	}

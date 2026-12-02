@@ -4,7 +4,8 @@ extends RefCounted
 ## numbered; the console has the same numbers as a menu, each with what it costs in energy, how long it
 ## gives to act on the planet, and whether it goes through the defender. The pick is paid for, the pass
 ## is flown as a film on the radar (slow near the planet, as its clock is cubed), and then the planet
-## answers what it saw: it invites the ship to stay, pays to be left alone, or shuts its doors.
+## answers what it saw: it invites the ship to stay, pays to be left alone (at an outpost out of the well,
+## which costs energy to reach, the ship not landing), or shuts its doors.
 ## What the passes cost and what the planet does is scripts/rules/approach_rules.gd; this shows it,
 ## asks, and keeps the time.
 ##
@@ -25,7 +26,7 @@ var _radar: Control
 
 
 ## Runs the arrival to its end. `rnd` is RND(1). Returns what was done: {"card": the pass, "reaction",
-## "tribute"}.
+## "tribute", "drain", "supplies"}.
 func run(console: Node, radar: Control, rnd: Callable) -> Dictionary:
 	_console = console
 	_radar = radar
@@ -49,8 +50,8 @@ func run(console: Node, radar: Control, rnd: Callable) -> Dictionary:
 	await _console.say(done.lines, ANSWER)
 	_radar.end_approach()
 	_console.close()
-	GameState.last_approach = {"card": card.name, "reaction": done.reaction, "tribute": done.tribute}
-	return {"card": card, "reaction": done.reaction, "tribute": done.tribute}
+	GameState.last_approach = {"card": card.name, "reaction": done.reaction, "tribute": done.tribute, "drain": done.drain, "supplies": done.supplies}
+	return {"card": card, "reaction": done.reaction, "tribute": done.tribute, "drain": done.drain, "supplies": done.supplies}
 
 
 ## The menu's lines above its items: where the ship is and what each column is.
@@ -103,16 +104,24 @@ func _answer(card: Dictionary) -> Dictionary:
 			GameState.planet_population_scale[here], GameState.gf_planet_surrendered)
 	var title := "-%s-" % GameState.STAR_NAMES[here]
 	var paid := 0.0
+	var drain := 0.0
+	var supplies := 0.0
 	var lines: Array
 	match reaction:
 		ApproachRules.Reaction.INVITE:
 			lines = [title, "THE PLANET HAS HAILED US.", "", "THEY INVITE US TO STAY."]
 		ApproachRules.Reaction.TRIBUTE:
-			paid = ApproachRules.tribute(card.menace, GameState.planet_population_scale[here])
-			GameState.credits = floorf(GameState.credits + paid)
-			var supplies := maxf(minf(ApproachRules.RESUPPLY, ApproachRules.ENERGY_FULL - GameState.ship_energy), 0.0)
-			GameState.ship_energy += supplies
-			lines = [title, "THE PLANET OFFERS TRIBUTE", "TO SEE US ON OUR WAY.", "", "%d CREDITS AND" % int(paid), "%d ENERGY SENT UP." % int(supplies)]
+			var terms := ApproachRules.tribute_terms(card.menace, GameState.planet_population_scale[here], GameState.ship_energy)
+			if terms.reachable:
+				GameState.ship_energy = GameState.ship_energy - terms.drain + terms.supplies
+				GameState.credits = floorf(GameState.credits + terms.credits)
+				paid = terms.credits
+				drain = terms.drain
+				supplies = terms.supplies
+				lines = [title, "THE PLANET OFFERS TRIBUTE.", "WE SLING ROUND AND DOCK AT ITS", "OUTPOST BEYOND THE WELL, NOT", "LANDING: A GESTURE OF GOOD WILL.", "",
+						"YOU ACCEPTED THE TRIBUTE.", "+%d CREDITS  +%d ENERGY" % [int(paid), int(supplies)], "-%d ENERGY TO GET THERE." % roundi(drain)]
+			else:
+				lines = [title, "THE PLANET OFFERS TRIBUTE", "AT ITS OUTPOST BEYOND THE WELL.", "", "WE HAVE NOT THE ENERGY TO", "REACH IT."]
 		_:
 			lines = [title, "EVERY DOOR AND WINDOW IS SHUT.", "", "THEY HOPE WE GO AWAY."]
-	return {"lines": lines, "reaction": reaction, "tribute": paid}
+	return {"lines": lines, "reaction": reaction, "tribute": paid, "drain": drain, "supplies": supplies}
