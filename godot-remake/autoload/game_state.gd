@@ -169,6 +169,12 @@ var orbital_defender_tier: int = 0 # $38205 ("ET")
 ## below is that part of the planet's own map. Not saved (a loaded game starts over a default).
 var reentry_site := Vector3(0.0, 0.0, 1.0)
 
+## The ship has just come out of hyperspace and has yet to choose how to approach (scripts/flight/approach_program.gd).
+## Not saved.
+var arriving: bool = false
+## What the last approach did: {"card": the pass, "reaction", "tribute"}. Not saved.
+var last_approach: Dictionary = {}
+
 
 ## The byte after the twentieth record ($9921), which the copy reaches
 ## when the ship is at SHIVANDA. `P/F-M` has 255 there.
@@ -382,6 +388,8 @@ func _ready() -> void:
 
 
 func start_new_game() -> void:
+	arriving = false
+	last_approach = {}
 	planet_tech.clear()
 	planet_secured.clear()
 	planet_has_base.clear()

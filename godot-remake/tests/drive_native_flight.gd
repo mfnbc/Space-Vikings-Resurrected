@@ -237,6 +237,48 @@ func _drive() -> void:
 	_check("with the energy paid (%.0f)" % GameState.ship_energy, GameState.ship_energy < 63.0)
 	_check("and the scene begun again there", _path() == FLIGHT)
 
+	# the arrival: how to approach is chosen first, on the console and the radar
+	var arrived := get_tree().current_scene
+	var console: Node = arrived.get("_console")
+	console.pace = 0.04
+	await _until(func() -> bool: return console.active(), 60 * 3)
+	_check("the jump ends at a menu of passes, and the flight waits for it", console.active() and arrived.call("_flight_paused"))
+	var radar: Control = arrived.get("_radar")
+	var cards: Array = radar.approach.get("cards", [])
+	_check("the radar is up with the passes plotted (%d)" % cards.size(), radar.visible and cards.size() >= 4)
+	_check("and the menu has the passes' own numbers: the display shows a pass to a line",
+			(arrived.get_node("Hud/Overlay").program as Array).size() >= 3 + cards.size())
+	var energy_before := GameState.ship_energy
+	_tap(KEY_1) # the furthest out
+	await _until(func() -> bool: return radar.approach.get("chosen", -1) == 0, 60 * 3)
+	_check("the pick is on the radar", radar.approach.get("chosen", -1) == 0)
+	await _until(func() -> bool: return not console.active(), 60 * 10)
+	_check("the pass is flown, the planet answers, and the console is done", not console.active() and not radar.visible)
+	_check("a pass that stays out of the defender's reach is met with an invitation", GameState.last_approach.get("reaction", -1) == 0)
+	_check("and costs what it said (%.2f of %.0f)" % [energy_before - GameState.ship_energy, energy_before],
+			absf((energy_before - GameState.ship_energy) - float(cards[0].energy)) < 1e-6)
+	_check("and the flight goes on", not arrived.call("_flight_paused"))
+
+	# too little energy for a pass: it is refused with a word, and the menu stays
+	GameState.ship_energy = 1.5
+	GameState.arriving = true
+	GameState.goto_scene(FLIGHT)
+	await _frames(3)
+	var poor := get_tree().current_scene
+	var poor_console: Node = poor.get("_console")
+	poor_console.pace = 0.04
+	await _until(func() -> bool: return poor_console.active(), 60 * 3)
+	var poor_cards: Array = poor.get("_radar").approach.get("cards", [])
+	var short := poor_cards.find_custom(func(card: Dictionary) -> bool: return not card.affordable)
+	var free := poor_cards.find_custom(func(card: Dictionary) -> bool: return card.free)
+	_check("with 1.5 energy some pass is out of reach, and the free one is not", short >= 0 and free >= 0 and poor_cards[free].affordable)
+	_tap(KEY_0 + short + 1)
+	await _frames(10)
+	_check("a pass that cannot be paid for is refused and the menu stays", poor_console.active() and GameState.ship_energy == 1.5)
+	_tap(KEY_0 + free + 1)
+	await _until(func() -> bool: return not poor_console.active(), 60 * 10)
+	_check("the free pass costs nothing", not poor_console.active() and GameState.ship_energy >= 1.5)
+
 	# down to the planet and up again: one flight over one planet, the ship never moved by it
 	await _flight(func() -> void:
 		GameState.ship_x = 0

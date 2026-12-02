@@ -293,6 +293,8 @@ a difference.
     godot --headless --path . res://tests/check_audio.tscn            # the synthesized sounds: each lasts as it should and is heard
     godot --headless --path . res://tests/check_hyperdrive_rules.tscn # hyperdrive cost, refusals, re-entry and orbit against the verified legacy code
     godot --headless --path . res://tests/check_save.tscn            # save and load, the planet record's byte
+    godot --headless --path . res://tests/check_orbit_rules.tscn     # the new game's orbital mechanics, against the textbook (no recording exists)
+    godot --headless --path . res://tests/check_approach_rules.tscn  # the arrival and the hyperbolic pass: the track flown step by step, the cost of an aim, what a planet does
     godot --headless --path . res://tests/check_ground_rules.tscn    # GROUND FORCES, RECALL, COLLECT: 14 recorded routes through the rules, state and text
     godot --headless --path . res://tests/check_flight_rules.tscn    # the continuous flight model against the original's arithmetic, the engine's matrix and the camera
     godot --headless --path . res://tests/check_report_rules.tscn    # STATUS and SUPPLY: 6 recorded routes, 20 pages as the real game printed them
@@ -363,6 +365,22 @@ byte). `hyperdrive_rules.gd` and the re-entry/orbit helpers in
 `flight_rules.gd` are compared with the byte-verified legacy code.
 `scripts/flight/native_flight.gd` shows them: beams, missile, explosion,
 a hyperspace burst, a ground plane and sky below the atmosphere.
+
+### The arrival and the approach (the new game, not the original's)
+
+The jump no longer drops the ship at a random place. It comes out at the edge of flat space (the
+hyperdrive will not come out where the planet's gravity bends space too much, `FLAT_RADIUS`, 25 planet
+radii) and a menu of passes is put up on the console, numbered as the radar plots them
+(`scripts/flight/approach_program.gd`, the radar's approach view in `vector_radar.gd`). Each pass
+reads out its burn in energy, how long it keeps the ship near enough to act on the planet, and
+whether it goes through the defender's shell; the track the jump left is free, the others cost the
+nudge to the aim. The pick is paid for, flown as a film on the radar (slow near the planet), and the
+planet answers: it invites the ship to stay, pays tribute to see it go, or shuts its doors.
+`scripts/rules/approach_rules.gd` is the rules, in `orbit_rules.gd`'s units, and is held to the
+textbook and to a stepped flight of each track by `check_approach_rules`, not to a recording.
+Everything is a first cut: the numbers (`ARRIVAL_SPEED`, `SHIP`, `PLANET`, the table of
+reactions, `TRIBUTE_RATE`) are to be tuned by playing. After the answer the flight goes on as the
+original's, at the place the jump put the ship, until the capture and the stay are built.
 
 ## The look
 

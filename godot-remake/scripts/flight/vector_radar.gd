@@ -7,7 +7,9 @@ extends Control
 ## own wire-frame model and the ship as an arrow along its heading; and, with
 ## SPACE (or "I"), the SHIP I.D.: the defender's wire-frame, large, turning slowly at the
 ## side. Everything written goes on the console's display (`console.page`), as
-## what the original's I.D. program says of it does. What the radar does and where it goes
+## what the original's I.D. program says of it does. At the arrival at a star it shows the
+## approach instead: the passes the ship may make, each plotted and numbered as the console's
+## menu has it (`show_approach`). What the radar does and where it goes
 ## back to is scripts/rules/radar_rules.gd, held to the real game
 ## (tests/check_radar_rules.gd).
 
@@ -15,6 +17,7 @@ const RadarRules = preload("res://scripts/rules/radar_rules.gd")
 const CombatRules = preload("res://scripts/rules/combat_rules.gd")
 const DisplayList = preload("res://scripts/world/display_list.gd")
 const BlockFont = preload("res://scripts/flight/block_font.gd")
+const ApproachRules = preload("res://scripts/rules/approach_rules.gd")
 
 signal closed(to_console: bool)
 
@@ -24,6 +27,10 @@ const AMBER := Color(1.0, 0.62, 0.2)
 const CYAN := Color(0.45, 0.85, 1.0)
 
 var identify := false
+## The approach being chosen or flown, or empty: {"cards": the passes, "v_inf", "chosen": the one
+## picked (-1 for none), "u": how far along it the ship is, -1 to 1 (or 2 for not yet begun),
+## "defender": whether there is one}.
+var approach := {}
 
 ## The flight's display panel (hud_overlay.gd): the radar writes its page there.
 var console: Control
@@ -57,6 +64,27 @@ func close() -> void:
 	closed.emit(RadarRules.back() == RadarRules.Goes.COM)
 
 
+## The radar on its own at the edge of a planet's well: the passes laid out. Takes the whole display
+## except for the keys, which are the console's menu's.
+func show_approach(cards: Array, v_inf: float, defender: bool) -> void:
+	approach = {"cards": cards, "v_inf": v_inf, "chosen": -1, "u": 2.0, "defender": defender}
+	identify = false
+	visible = true
+	AudioManager.play_ping()
+
+
+## One pass picked, and how far along it the ship is (2 to not have begun).
+func pick_approach(chosen: int, u := 2.0) -> void:
+	approach.chosen = chosen
+	approach.u = u
+
+
+func end_approach() -> void:
+	approach = {}
+	visible = false
+	_release_console()
+
+
 ## @witness RADAR 2050-2056
 ## @witness RADAR 2056-2059
 ## @witness RADAR 5000-5005
@@ -64,7 +92,7 @@ func close() -> void:
 ## I.D. of what is in orbit is "I", and "I" there is the radar again. Returns
 ## whether the key was the radar's.
 func handle_key(key: InputEventKey) -> bool:
-	if not visible or not key.pressed or key.echo:
+	if not visible or not key.pressed or key.echo or not approach.is_empty():
 		return false
 	match key.keycode:
 		KEY_X, KEY_ESCAPE, KEY_R:
@@ -91,14 +119,18 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var width := 960.0 if identify else 600.0
 	var area := Rect2(size.x * 0.5 - width / 2.0, 28.0, width, size.y - HudOverlay.panel_height(size.x) - 48.0)
-	draw_rect(area, Color(0.0, 0.03, 0.02, 0.78)) # the window's glass, a little darker
+	# the window's glass, a little darker (and darker still at an arrival, where the flight behind it is not wanted)
+	draw_rect(area, Color(0.0, 0.03, 0.02, 0.78 if approach.is_empty() else 0.94))
 	_brackets(area)
 	var flicker := 1.0 - 0.04 * absf(sin(_turn * 31.0) * sin(_turn * 9.7))
 	var side := minf(area.size.y - 48.0, 440.0)
 	var map := Rect2(area.position + Vector2(24.0, 24.0), Vector2.ONE * side)
 	if not identify:
 		map.position.x = area.get_center().x - side / 2.0
-	_plan(map, flicker)
+	if approach.is_empty():
+		_plan(map, flicker)
+	else:
+		_approach_plan(map, flicker)
 	if identify:
 		var big := Rect2(map.end.x + 24.0, area.position.y + 16.0, area.end.x - map.end.x - 48.0, area.size.y - 32.0)
 		_ship_id(big, flicker)
@@ -110,6 +142,8 @@ func _write_console() -> void:
 	if console == null:
 		return
 	console.hide_target = true
+	if not approach.is_empty():
+		return # the menu has the display
 	var columns: Callable = console.columns
 	if identify:
 		var text: Array = RadarRules.ship_id_text(RadarRules.ship_id_program(GameState.orbital_defender_tier))
@@ -180,13 +214,7 @@ func _plan(map: Rect2, flicker: float) -> void:
 	var at := func(world: Vector3) -> Vector2:
 		return Vector2(map.position.x + (world.x + WORLD) / (2.0 * WORLD) * map.size.x,
 				map.end.y - (world.z + WORLD) / (2.0 * WORLD) * map.size.y)
-	var frame := PackedVector2Array([map.position, Vector2(map.end.x, map.position.y), map.end, Vector2(map.position.x, map.end.y)])
-	_vpoly(frame, _tint(Color(PHOSPHOR, 0.55), flicker), true, 1.2)
-	# a few tick marks along the edges, as on a scope
-	for i in range(1, 8):
-		var f := i / 8.0
-		_vline(Vector2(map.position.x + f * map.size.x, map.end.y), Vector2(map.position.x + f * map.size.x, map.end.y - 6.0), Color(PHOSPHOR, 0.5), 1.0)
-		_vline(Vector2(map.position.x, map.position.y + f * map.size.y), Vector2(map.position.x + 6.0, map.position.y + f * map.size.y), Color(PHOSPHOR, 0.5), 1.0)
+	_scope_frame(map, flicker)
 	var centre: Vector2 = at.call(Vector3.ZERO)
 	for ring in [0.25, 0.5, 0.75]: # range rings round the planet
 		draw_arc(centre, ring * map.size.x * 0.5, 0.0, TAU, 64, Color(PHOSPHOR, 0.12), 1.0, true)
@@ -217,6 +245,93 @@ func _plan(map: Rect2, flicker: float) -> void:
 	])
 	_vpoly(arrow, _tint(PHOSPHOR, flicker), true, 1.8)
 	_vline(ship + ahead * 15.0, ship + ahead * 60.0, Color(PHOSPHOR, 0.35), 1.0)
+
+
+## The scope's frame and the ticks along its edges.
+func _scope_frame(map: Rect2, flicker: float) -> void:
+	var frame := PackedVector2Array([map.position, Vector2(map.end.x, map.position.y), map.end, Vector2(map.position.x, map.end.y)])
+	_vpoly(frame, _tint(Color(PHOSPHOR, 0.55), flicker), true, 1.2)
+	for i in range(1, 8):
+		var f := i / 8.0
+		_vline(Vector2(map.position.x + f * map.size.x, map.end.y), Vector2(map.position.x + f * map.size.x, map.end.y - 6.0), Color(PHOSPHOR, 0.5), 1.0)
+		_vline(Vector2(map.position.x, map.position.y + f * map.size.y), Vector2(map.position.x + 6.0, map.position.y + f * map.size.y), Color(PHOSPHOR, 0.5), 1.0)
+
+
+## The colour of a pass by how much it frightens the planet.
+func _menace_colour(menace: int) -> Color:
+	return [PHOSPHOR, AMBER, Color(1.0, 0.38, 0.32)][menace]
+
+
+## The approach: the planet at the middle, the defender's orbit and shell, the edge of flat space, and each
+## pass from the arrival at the bottom to where it leaves, numbered as the menu has it. The distance is
+## squared-rooted so that a skim, a pass through the defender and a stand-off can be seen on the one scope.
+func _approach_plan(map: Rect2, flicker: float) -> void:
+	_scope_frame(map, flicker)
+	var v: float = approach.v_inf
+	var cards: Array = approach.cards
+	var chosen: int = approach.chosen
+	var half := map.size.x * 0.5
+	var centre := map.get_center()
+	var out := ApproachRules.FLAT_RADIUS * 1.06
+	var entry_angle := -PI / 2.0
+	var at := func(r: float, theta: float) -> Vector2:
+		return centre + Vector2(cos(theta), -sin(theta)) * half * sqrt(r / out)
+	# what the scope shows: the edge of flat space, the defender's orbit and shell, the planet and the height it is acted on from
+	draw_arc(centre, half * sqrt(ApproachRules.FLAT_RADIUS / out), 0.0, TAU, 96, _tint(Color(PHOSPHOR, 0.5), flicker), 1.2, true)
+	BlockFont.draw(self, "FLAT SPACE", centre + Vector2(-35.0, -half * 0.97 - 14.0), 1.0, Color(PHOSPHOR, 0.6))
+	if approach.defender:
+		var orbit: float = ApproachRules.PLANET.defender
+		var shell: float = orbit + ApproachRules.PLANET.range
+		draw_arc(centre, half * sqrt(orbit / out), 0.0, TAU, 96, _tint(Color(AMBER, 0.45), flicker), 1.0, true)
+		draw_arc(centre, half * sqrt(shell / out), 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
+		_wire_icon(at.call(orbit, 0.9), RadarRules.ship_id_program(maxi(GameState.orbital_defender_tier, 1)), 20.0, _tint(AMBER, flicker))
+	var planet_ring: float = half * sqrt(1.0 / out)
+	draw_arc(centre, half * sqrt((1.0 + ApproachRules.PLANET.reach) / out), 0.0, TAU, 48, Color(CYAN, 0.2), 1.0, true)
+	draw_arc(centre, planet_ring, 0.0, TAU, 48, _tint(CYAN, flicker), 1.6, true)
+	draw_arc(centre, planet_ring, 0.0, TAU, 48, Color(CYAN, 0.16), 6.0, true)
+	_vline(centre + Vector2(-5, 0), centre + Vector2(5, 0), CYAN, 1.0)
+	_vline(centre + Vector2(0, -5), centre + Vector2(0, 5), CYAN, 1.0)
+	# the passes
+	for i in cards.size():
+		var card: Dictionary = cards[i]
+		var colour := _menace_colour(card.menace)
+		var reach := ApproachRules.entry_anomaly(card.rp, v)
+		var line := PackedVector2Array()
+		for point in ApproachRules.track(card.rp, v, 60):
+			line.append(at.call(point.x, entry_angle + point.y + reach))
+		var strength := 0.85 if chosen < 0 else (0.9 if i == chosen else 0.2)
+		_vpoly(line, _tint(Color(colour, strength), flicker), false, 2.4 if i == chosen else 1.4)
+		# its number, on its way out where the passes are furthest apart, each at its own distance
+		var label_r := maxf(ApproachRules.FLAT_RADIUS * (0.3 + 0.13 * i), card.rp * 1.08)
+		var p: float = card.rp * (1.0 + 1.0 + card.rp * v * v)
+		var e: float = 1.0 + card.rp * v * v
+		var nu := acos(clampf((p / label_r - 1.0) / e, -1.0, 1.0))
+		var spot: Vector2 = at.call(label_r, entry_angle + nu + reach)
+		BlockFont.draw(self, str(i + 1), spot + Vector2(6.0, -6.0), 2.0, _tint(Color(colour, 0.5 if chosen >= 0 and i != chosen else 1.0), flicker))
+	# the flight along the chosen pass: what is behind the ship bright, and the ship itself
+	if chosen >= 0 and approach.u <= 1.0:
+		var card: Dictionary = cards[chosen]
+		var reach := ApproachRules.entry_anomaly(card.rp, v)
+		var trail := PackedVector2Array()
+		var steps := 48
+		for k in steps + 1:
+			var state := ApproachRules.state_at(card.rp, v, lerpf(-1.0, approach.u, float(k) / steps))
+			trail.append(at.call(state.x, entry_angle + state.y + reach))
+		_vpoly(trail, _tint(PHOSPHOR, flicker), false, 2.6)
+		var now := ApproachRules.state_at(card.rp, v, approach.u)
+		var soon := ApproachRules.state_at(card.rp, v, minf(approach.u + 0.01, 1.0))
+		var from: Vector2 = at.call(now.x, entry_angle + now.y + reach)
+		var heading: Vector2 = (at.call(soon.x, entry_angle + soon.y + reach) - from).normalized()
+		if heading == Vector2.ZERO:
+			heading = Vector2.UP
+		var side := Vector2(-heading.y, heading.x)
+		_vpoly(PackedVector2Array([from + heading * 11.0, from - heading * 7.0 + side * 6.0, from - heading * 4.0, from - heading * 7.0 - side * 6.0]),
+				_tint(PHOSPHOR, flicker), true, 1.8)
+	else:
+		var start: Vector2 = at.call(ApproachRules.FLAT_RADIUS, entry_angle) # the ship, come out of hyperspace
+		_vpoly(PackedVector2Array([start + Vector2(0, -12), start + Vector2(-7, 7), start + Vector2(0, 3), start + Vector2(7, 7)]),
+				_tint(PHOSPHOR, flicker), true, 1.8)
+		BlockFont.draw(self, "ARRIVAL", start + Vector2(-24.0, 14.0), 1.0, Color(PHOSPHOR, 0.7))
 
 
 func _dashed_box(rect: Rect2, colour: Color) -> void:

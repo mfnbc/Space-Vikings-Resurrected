@@ -42,6 +42,7 @@ const CrtConsole = preload("res://scripts/flight/crt_console.gd")
 const VectorGlobe = preload("res://scripts/flight/vector_globe.gd")
 const GroundForcesProgram = preload("res://scripts/flight/ground_forces_program.gd")
 const CommandConsoleProgram = preload("res://scripts/flight/command_console_program.gd")
+const ApproachProgram = preload("res://scripts/flight/approach_program.gd")
 const EndProgram = preload("res://scripts/flight/end_program.gd")
 const RadarRules = preload("res://scripts/rules/radar_rules.gd")
 
@@ -177,6 +178,9 @@ func _ready() -> void:
 	_apply_world()
 	_update_camera()
 	_update_hud()
+	if GameState.arriving: # out of hyperspace at the edge of flat space: how to approach is chosen first
+		GameState.arriving = false
+		_arrive.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -470,7 +474,15 @@ func _hyperdrive() -> void:
 	$Hud.add_child(rays)
 	await rays.done
 	HyperdriveRules.jump(func() -> float: return randf())
+	GameState.arriving = true
 	get_tree().reload_current_scene()
+
+
+## The arrival at a star: the menu of passes with the radar plotting them, the pass flown, and the
+## planet's answer. The flight then goes on where the jump put the ship (until the stay is built).
+func _arrive() -> void:
+	await ApproachProgram.new().run(_console, _radar, func() -> float: return randf())
+	_rules.store_state()
 
 
 ## @witness RE 20-40
