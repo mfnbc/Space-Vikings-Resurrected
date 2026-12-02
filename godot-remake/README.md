@@ -382,8 +382,13 @@ pays back credits and energy ("you accepted the tribute"); a ship without the en
 paid nothing.
 `scripts/rules/approach_rules.gd` is the rules, in `orbit_rules.gd`'s units, and is held to the
 textbook and to a stepped flight of each track by `check_approach_rules`, not to a recording.
-Everything is a first cut: the numbers (`ARRIVAL_SPEED`, `SHIP`, `PLANET`, the table of
-reactions, `TRIBUTE_RATE`) are to be tuned by playing. After the answer the flight goes on as the
+The speed the jump leaves the ship at is not chosen: it is the speed from which braking at the 1 g
+cap (`G_CAP`) the whole way in from the edge of flat space ends going round at geosynchronous height
+(`base_speed`, about 6 surface-orbit speeds for a day of 107, geosynchronous at 6.6 planet radii), so
+a ship that braked flat out would just reach its station. Passes at that speed are near-straight
+slashes with a window over the planet of a minute or two; the ship's drive (`SHIP.ve`) is a torch to
+match. Everything is a first cut: the numbers (`SHIP`, `PLANET`, the table of reactions,
+`TRIBUTE_RATE`, `OUTPOST_DV`) are to be tuned by playing. After the answer the flight goes on as the
 original's, at the place the jump put the ship, until the capture and the stay are built.
 
 ## The look

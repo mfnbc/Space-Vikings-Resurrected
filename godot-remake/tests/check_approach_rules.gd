@@ -16,6 +16,7 @@ var _checked := 0
 
 func _ready() -> void:
 	_geometry()
+	_base()
 	_flown()
 	_cards()
 	_planet()
@@ -38,7 +39,7 @@ func _is(what: String, ok: bool) -> void:
 
 
 func _geometry() -> void:
-	var v := ApproachRules.ARRIVAL_SPEED
+	var v := ApproachRules.base_speed()
 	_is("space is not flat inside the radius, and is at it", not ApproachRules.flat_enough(24.9) and ApproachRules.flat_enough(25.0))
 	_is("a planet may say its own", ApproachRules.flat_enough(40.0, {"flat": 40.0}) and not ApproachRules.flat_enough(39.0, {"flat": 40.0}))
 	for rp in [1.03, 1.1, 4.5, 7.7, 11.0]:
@@ -58,7 +59,7 @@ func _geometry() -> void:
 	_near("the highest", high.b, ApproachRules.ARRIVAL_AIM.y)
 	_is("the lowest does not hit the air", ApproachRules.pass_radius(low.b, low.v_inf) > 1.0 + ApproachRules.PLANET.atmosphere)
 	# a burn's cost is the rocket equation in the ship, and is dearer the more the ship holds
-	_near("a burn is the rocket equation", ApproachRules.energy_cost(0.1, 60.0), OrbitRules.propellant_for(0.1, 160.0, 2.0), 1e-12)
+	_near("a burn is the rocket equation", ApproachRules.energy_cost(0.1, 60.0), OrbitRules.propellant_for(0.1, 160.0, ApproachRules.SHIP.ve), 1e-12)
 	_is("a fuller ship pays more for the same", ApproachRules.energy_cost(0.1, 60.0) > ApproachRules.energy_cost(0.1, 10.0))
 	_is("a span of nothing is none", ApproachRules.span_text(0.0) == "NONE")
 	_is("a short one is in minutes", ApproachRules.span_text(1.0) == "14M")
@@ -77,7 +78,7 @@ func _fly(rp: float, v: float, within: float, sample_at: float) -> Dictionary:
 	var speed := sqrt(v * v + 2.0 / start.x)
 	var along := h / start.x
 	var vel := -out * sqrt(speed * speed - along * along) + around * along
-	var dt := 0.004
+	var dt := 0.001
 	var t := 0.0
 	var found := {"periapsis": INF, "t_periapsis": 0.0, "low": 0.0, "sample": -1.0, "swept": 0.0}
 	var began := pos.angle()
@@ -90,7 +91,7 @@ func _fly(rp: float, v: float, within: float, sample_at: float) -> Dictionary:
 			found.low += dt
 		if found.sample < 0.0 and t >= sample_at:
 			found.sample = r
-		if t > 10.0 and r >= start.x:
+		if t > found.t_periapsis and r >= start.x:
 			found.swept = pos.angle() - began
 			break
 		vel += -pos / (r * r * r) * dt * 0.5 # kick, drift, kick
@@ -101,8 +102,30 @@ func _fly(rp: float, v: float, within: float, sample_at: float) -> Dictionary:
 	return found
 
 
+func _base() -> void:
+	var spin: float = ApproachRules.PLANET.spin
+	var station := ApproachRules.geosync_radius(spin)
+	_near("the day at geosynchronous height is the planet's", OrbitRules.period(station), spin, 1e-9)
+	_is("a few radii out, as for a world with a day of a little over a day", station > 6.0 and station < 7.5)
+	# a ship at the flat radius going at the base speed, braking at the cap straight against its motion, with
+	# gravity pulling it in, has the speed of the circle there when it reaches geosynchronous height
+	var v_inf := ApproachRules.base_speed()
+	var r := ApproachRules.FLAT_RADIUS
+	var speed := sqrt(v_inf * v_inf + 2.0 / r)
+	var dt := 0.0005
+	var t := 0.0
+	while r > station:
+		speed -= (ApproachRules.G_CAP - 1.0 / (r * r)) * dt # braking takes the speed off, and gravity puts some on
+		r -= speed * dt
+		t += dt
+	_near("at the cap, the whole way, it arrives at the speed of the station's circle", speed, OrbitRules.circular_speed(station), 0.01)
+	_is("in an hour or two", t * ApproachRules.MINUTES > 60.0 and t * ApproachRules.MINUTES < 120.0)
+	_is("with a ship that could not go in any faster and still stop (a little faster, it overshoots)",
+			ApproachRules.base_speed() > 5.0 and ApproachRules.base_speed() < 7.0)
+
+
 func _flown() -> void:
-	var v := ApproachRules.ARRIVAL_SPEED
+	var v := ApproachRules.base_speed()
 	for rp in [1.03, 4.5]:
 		var half := ApproachRules.time_to_flat(rp, v)
 		var sample_at: float = half * 0.875 # u = -0.5 on the film's cubic clock
@@ -133,8 +156,8 @@ func _flown() -> void:
 
 
 func _cards() -> void:
-	var v := ApproachRules.ARRIVAL_SPEED
-	var arriving := {"v_inf": v, "b": 12.0}
+	var v := ApproachRules.base_speed()
+	var arriving := {"v_inf": v, "b": 6.0}
 	var rows := ApproachRules.cards(arriving, 60.0)
 	_is("a free track and four more", rows.size() == 5)
 	var names: Array = []
@@ -142,11 +165,11 @@ func _cards() -> void:
 		names.append(row.name)
 	_is("from the furthest out to the lowest", names == ["STAND-OFF", "AS WE CAME", "PAST THE DEFENDER", "LOW PASS", "SKIM"])
 	var came: Dictionary = rows[1]
-	_near("the track the jump left is what the aim says", came.rp, ApproachRules.pass_radius(12.0, v), 1e-9)
+	_near("the track the jump left is what the aim says", came.rp, ApproachRules.pass_radius(6.0, v), 1e-9)
 	_near("and costs nothing", came.energy, 0.0)
 	_is("and is free", came.free and came.dv == 0.0)
 	var skim: Dictionary = rows[4]
-	_near("a skim costs the move of its aim", skim.dv, ApproachRules.midcourse_dv(12.0, skim.b, v), 1e-12)
+	_near("a skim costs the move of its aim", skim.dv, ApproachRules.midcourse_dv(6.0, skim.b, v), 1e-12)
 	_near("in energy", skim.energy, ApproachRules.energy_cost(skim.dv, 60.0), 1e-12)
 	_is("the furthest from the aim costs the most of the others", skim.energy > rows[3].energy and rows[0].energy > 0.0)
 	_is("a standoff is out of the defender's shell, and its window is none", rows[0].exposure == 0.0 and rows[0].window == 0.0)
@@ -156,7 +179,7 @@ func _cards() -> void:
 	var menaces: Array = []
 	for row in rows:
 		menaces.append(row.menace)
-	_is("how they frighten: distant, close, close, low, low", menaces == [0, 1, 1, 2, 2])
+	_is("how they frighten: distant, distant (it passes just outside the shell), close, low, low", menaces == [0, 0, 1, 2, 2])
 	_is("with the energy there is, all can be", rows.all(func(row: Dictionary) -> bool: return row.affordable))
 	var thin := ApproachRules.cards(arriving, 3.0)
 	var counted := 0

@@ -23,14 +23,16 @@ enum Reaction { INVITE, TRIBUTE, SHUT }
 
 ## Planet radii from the planet's middle, where space is flat enough to come out of hyperspace.
 const FLAT_RADIUS := 25.0
-## The speed the jump leaves the ship going at, far from the planet (the surface orbit's speed is 1).
-const ARRIVAL_SPEED := 0.3
-## The range of aims the jump leaves the ship on (impact parameter, planet radii): from just
-## above the air to well out.
-const ARRIVAL_AIM := Vector2(5.0, 20.0)
-## The ship, for the rocket equation: its mass without energy, and its exhaust speed. Energy is the
-## propellant (one point is one unit of mass), so the more there is in the ship the dearer a burn is.
-const SHIP := {"dry": 100.0, "ve": 2.0}
+## The most any ship accelerates, in the planet's surface gravity (the crew's: a ship goes above it
+## only at a cost, which is not built yet).
+const G_CAP := 1.0
+## The range of aims the jump leaves the ship on (impact parameter, planet radii; at the speed it
+## arrives at the aim is nearly the closest pass): from well inside the defender's orbit to well outside it.
+const ARRIVAL_AIM := Vector2(2.0, 12.0)
+## The ship, for the rocket equation: its mass without energy, and its exhaust speed (a torch: forty
+## surface-orbit speeds, so that braking from the jump's speed costs a quarter of a full tank). Energy
+## is the propellant (one point is one unit of mass), so the more there is in the ship the dearer a burn is.
+const SHIP := {"dry": 100.0, "ve": 40.0}
 ## A planet as the passes see it: the air, the defender's orbit and weapon range, the height
 ## the ship can act on the surface from, the day. (The same for every planet until they differ.)
 const PLANET := {"atmosphere": 0.02, "defender": 4.5, "range": 1.2, "reach": 0.15, "spin": 107.0}
@@ -43,9 +45,9 @@ const TRIBUTE_RATE := 10.0
 ## Energy a planet pays in with the tribute, from the stock at its outpost.
 const RESUPPLY := 20.0
 ## The burn to match and dock with an outpost out of the well, after slinging round the planet to
-## get there. A generic figure until outposts are placed (an asteroid, or another station beyond the
-## well): the slingshot is taken as free and the matching is what is paid.
-const OUTPOST_DV := 0.15
+## get there (a share of the arrival speed). A generic figure until outposts are placed (an asteroid, or
+## another station beyond the well): the slingshot is taken as free and the matching is what is paid.
+const OUTPOST_DV := 2.5
 
 ## What each planet does, by how much the pass frightens it (rows: distant, close, low) and by
 ## how strong it is (columns: weak, middling, strong).
@@ -75,9 +77,27 @@ static func pass_radius(b: float, v_inf: float) -> float:
 	return -k + sqrt(k * k + b * b)
 
 
+## The radius of a circular orbit that goes round in the planet's day: the one that stays over the same
+## ground, where the support is steadiest for a patch the ship means to take.
+static func geosync_radius(spin: float) -> float:
+	return pow(spin / TAU, 2.0 / 3.0)
+
+
+## The speed the jump leaves the ship going at, far from the planet: the speed from which braking at the cap
+## the whole way in, from the edge of flat space, ends going round at geosynchronous height (the thrust
+## against gravity, the ship coming to the speed of that circle). It leaves a ship that could just
+## manage it, with no spare, so every other arrival is a departure from this one. (Taken as a straight
+## fall: the steering that would turn it into the circle is not counted.)
+static func base_speed(planet: Dictionary = PLANET) -> float:
+	var station := geosync_radius(planet.spin)
+	var at_station := OrbitRules.circular_speed(station)
+	var edge_squared := at_station * at_station + 2.0 * ((FLAT_RADIUS - station) * G_CAP - (1.0 / station - 1.0 / FLAT_RADIUS))
+	return sqrt(edge_squared - 2.0 / FLAT_RADIUS)
+
+
 ## What the jump leaves the ship on: the arrival speed and where it aims. `rnd` is RND(1).
-static func arrival(rnd: Callable) -> Dictionary:
-	return {"v_inf": ARRIVAL_SPEED, "b": lerpf(ARRIVAL_AIM.x, ARRIVAL_AIM.y, rnd.call())}
+static func arrival(rnd: Callable, planet: Dictionary = PLANET) -> Dictionary:
+	return {"v_inf": base_speed(planet), "b": lerpf(ARRIVAL_AIM.x, ARRIVAL_AIM.y, rnd.call())}
 
 
 ## The burn at the edge that moves the aim from b_from to b_to: an angular momentum of the
