@@ -461,7 +461,7 @@ const HELP := [
 	"S  SHIELD              W  WEAPON",
 	"B  ALERT               C  CONSOLE",
 	"R  RADAR               G  GALAXY MAP",
-	"H  JUMP                N  NAV  F1 KEYS",
+	"Y  JUMP (H)            N  NAV  F1 KEYS",
 ]
 const LED := Color(0.25, 1.0, 0.45)
 

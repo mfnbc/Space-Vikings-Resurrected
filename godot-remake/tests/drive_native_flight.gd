@@ -218,13 +218,27 @@ func _drive() -> void:
 	await _flight(func() -> void:
 		GameState.target_planet = -1
 		GameState.ship_speed = 0)
-	_tap(KEY_H)
-	await _frames(3)
-	_check("H with no course: refused, said", _node("Hud/Overlay").message == "NO COURSE IS SET.")
-	GameState.target_planet = 6
+	_tap(KEY_Y)
+	await _frames(5)
+	var asking: Node = get_tree().current_scene.get("_console")
+	_check("Y with no course: the destination is asked, not a refusal", asking.active() and _node("Hud/Overlay").program[0] == "-HYPERSPACE-"
+			and _node("Hud/Overlay").program[1] == "COURSE: NONE")
+	_tap(KEY_ENTER)
+	await _frames(5)
+	_check("Enter on nothing with no course: told so, asked again", asking.active() and GameState.target_planet < 0)
+	_tap(KEY_ESCAPE)
+	await _frames(40)
+	_tap(KEY_ESCAPE)
+	await _frames(5)
+	_check("Escape gives it up: no jump, the display free", not asking.active() and GameState.current_planet == 0)
 	GameState.ship_energy = 63.0
 	var from_planet := GameState.current_planet
-	_tap(KEY_H)
+	_tap(KEY_Y)
+	await _frames(5)
+	_tap(KEY_7)
+	_tap(KEY_ENTER)
+	await _frames(5)
+	_check("Y, 7, Enter: the course is SIRIUS", GameState.target_planet == 6)
 	await _frames(30)
 	var rays: Control = null
 	for child in _node("Hud").get_children():

@@ -45,6 +45,29 @@ func run(console: Node, host: Dictionary) -> void:
 	_console.close()
 
 
+## The hyperspace key's question, without the command menu: where to, with the galaxy map up to click
+## a star on. Returns whether to jump: a course just set, or Enter alone on the course already set;
+## Escape gives it up. The courses are the navigation computer's (the same rules and words).
+func destination(console: Node, host: Dictionary) -> bool:
+	_console = console
+	_host = host
+	while true:
+		var lines := ["-HYPERSPACE-", "COURSE: %s" % (ComRules.NAMES[GameState.target_planet] if GameState.target_planet >= 0 else "NONE")]
+		_host.pick.call(true)
+		var asked: float = await _console.ask_number(lines, "DESTINATION (1-20)? ", true, _star_name)
+		_host.pick.call(false)
+		if asked < 0.0:
+			return false
+		var c := int(asked)
+		if c == 0 and GameState.target_planet >= 0: # Enter alone: the course as it is
+			return true
+		var said := ComRules.course(c)
+		if c >= 1 and c <= ComRules.STARS and c != GameState.current_planet + 1:
+			return true
+		await _console.say(["-HYPERSPACE-"] + _console.flow(said), SAID)
+	return false
+
+
 ## One turn of the command menu. Returns false to leave for the flight.
 ## @witness COM 90-135
 func _command_menu() -> bool:

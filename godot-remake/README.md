@@ -93,7 +93,7 @@ planet's coasts drawn as wire, are not used.)
 
 Keys are the original's: `1` `2` `3` `4` speed, `A` autopilot, `B`
 condition, `S` shields, `W` missile or laser, `C` command console, `R`
-radar, `H` hyperdrive. The arrow keys are the stick (or a joystick axis
+radar, `Y` (or `H`, as the original had it) hyperspace: it asks where to on the console, with the galaxy map up (a star's number, or a click; Enter alone keeps the course set; Escape gives it up), then jumps. The arrow keys are the stick (or a joystick axis
 mapped to the stick actions) and SPACE is the button. On the radar SPACE (or I) is the ship I.D., as the manual says.
 There is one planet and one flight over it: no scene change, no fade, no teleport. The planet's radius is the
 anchor of every size (`Terrain.PLANET_RADIUS`, 450,000 of the ground's units: its horizon is far, the ground flat to the eye as it was). The sphere seen from orbit has

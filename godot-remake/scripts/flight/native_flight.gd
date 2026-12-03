@@ -45,6 +45,7 @@ const CommandConsoleProgram = preload("res://scripts/flight/command_console_prog
 const ApproachProgram = preload("res://scripts/flight/approach_program.gd")
 const EndProgram = preload("res://scripts/flight/end_program.gd")
 const RadarRules = preload("res://scripts/rules/radar_rules.gd")
+const ComRules = preload("res://scripts/rules/com_rules.gd")
 
 ## The world is this much bigger than the original's units: every distance, size and range of the
 ## game's world, its speeds with them, so the time to reach anything is what it was; the weapons'
@@ -270,8 +271,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_G:
 			if not _radar.visible:
 				_chart.open()
-		KEY_H:
-			_hyperdrive()
+		KEY_Y, KEY_H: # hYperspace (H as the original had it): where to, then the jump
+			_hyperspace_key.call_deferred()
 
 
 ## 0 for neither key, `hard` for the first, the other way for the second.
@@ -289,6 +290,23 @@ func _leave(scene: String) -> void:
 ## @witness DMG 10
 ## @witness S_X 40-70
 ## A pass of fighting: the rules decide, the effects play it.
+## The hyperspace key: the destination is asked on the console (the galaxy map up), and the jump follows.
+## Refused as it always was where there is nowhere to jump from, or the computer is out (the course set
+## stands then).
+func _hyperspace_key() -> void:
+	if _console.active() or _radar.visible or _chart.visible or _dead or _jumping:
+		return
+	if GameState.in_atmosphere or ComRules.computer_out():
+		_hyperdrive()
+		return
+	_computer_running = true
+	var go: bool = await CommandConsoleProgram.new().destination(_console, {"pick": _chart.pick})
+	_console.close()
+	_computer_running = false
+	if go:
+		_hyperdrive()
+
+
 ## The command console, on the display: its menus, and on from them to the
 ## programs of the original that ran from it, which are this scene's own.
 ## @witness COM 1-12
