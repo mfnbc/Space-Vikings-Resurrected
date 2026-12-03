@@ -11,6 +11,12 @@ extends Node
 ## While a program is up the display grows upward to show a screenful, and the
 ## keys belong to it (the flight goes on beneath). Waits are cut short by any
 ## key; `pace` shortens every wait, for tests.
+##
+## The keys are a text interface's, as in NetHack and vi: the arrows (and Tab, Home, End) move a
+## highlight over a menu and Enter or Space takes it; every item has a letter, shown beside it, that
+## takes it at once (the digits do as well); Escape goes one menu back, and from the top menu to the
+## flight, whose switches are its HUD (C comes back to the console, at the item it left). The
+## letters never include H, J, K or L, which stay free for moving (vi's way).
 
 signal key_pressed(keycode: int)
 signal resolved
@@ -37,6 +43,11 @@ var _fixed: Array = [] ## the lines above the prompt of a number being asked
 var _prompt := ""
 var _token := 0
 var _time := 0.0
+var _letters: Array = [] ## the letter (a keycode) of each item of the menu asked
+var _cursor := 0 ## the item the highlight is on (a menu), or 0 for yes and 1 for no
+var _rows := 0 ## rows the menu's items run down before the next column
+var _first_row := 0 ## the display line the first item is on
+var _remembered := {} ## per menu title: the item it was left at
 
 
 ## True while a program has the display (even between its questions).
@@ -54,6 +65,7 @@ func _process(delta: float) -> void:
 func show(lines: Array) -> void:
 	overlay.program_open = true
 	overlay.program = lines
+	overlay.program_cursor = Vector3i(-1, 0, 0)
 
 
 func close() -> void:
@@ -61,20 +73,24 @@ func close() -> void:
 	if overlay != null:
 		overlay.program_open = false
 		overlay.program = []
+		overlay.program_cursor = Vector3i(-1, 0, 0)
 
 
-## A numbered menu, in two columns when it has more than five items, with
-## what the last command said (if anything) under it, and `header` lines (a list
-## the choices are about) between the title and the items. Returns the number. Escape
-## takes the item `back` (the one that goes back or leaves), if there is one.
+## A menu, in two columns when it has more than five items: each item has a letter (see `letters`)
+## shown beside it, with what the last command said (if anything) under it, and `header` lines (a list
+## the choices are about) between the title and the items. Returns the item's number, from 1. The
+## highlight starts where the menu was left last time. Escape takes the item `back` (the one that
+## goes back or leaves), if there is one.
 func menu(title: String, items: Array, said: Array = [], header: Array = [], back := 0) -> int:
+	_letters = letters(items)
 	var lines: Array = ["-%s-" % title]
 	lines.append_array(header)
-	var rows := (items.size() + 1) / 2 if items.size() > 5 else items.size()
-	for row in rows:
-		var left := "%d) %s" % [row + 1, items[row]]
-		if items.size() > 5 and row + rows < items.size():
-			lines.append(columns(left, "%d) %s" % [row + rows + 1, items[row + rows]]))
+	_first_row = lines.size()
+	_rows = (items.size() + 1) / 2 if items.size() > 5 else items.size()
+	for row in _rows:
+		var left := "%s) %s" % [char(_letters[row]), items[row]]
+		if items.size() > 5 and row + _rows < items.size():
+			lines.append(columns(left, "%s) %s" % [char(_letters[row + _rows]), items[row + _rows]]))
 		else:
 			lines.append(left)
 	lines.append_array(flow(said))
@@ -83,9 +99,61 @@ func menu(title: String, items: Array, said: Array = [], header: Array = [], bac
 	show(lines)
 	_count = items.size()
 	_back = back
+	_cursor = clampi(int(_remembered.get(title, 0)), 0, items.size() - 1)
 	_mode = "menu"
+	_place_cursor()
 	await resolved
+	_remembered[title] = int(_answer) - 1
 	return int(_answer)
+
+
+## A letter for each item, as a keycode: the first letter of its name if no earlier item has it, else
+## the first letter of a later word, else any letter in it, else any left. H, J, K and L are kept
+## for moving, so no item has them.
+static func letters(items: Array) -> Array:
+	var taken := {}
+	for reserved in [KEY_H, KEY_J, KEY_K, KEY_L]:
+		taken[reserved] = true
+	var out: Array = []
+	out.resize(items.size())
+	out.fill(0)
+	for pass_number in 3:
+		for i in items.size():
+			if out[i] != 0:
+				continue
+			var candidates: Array = []
+			var starts := true
+			for ch in str(items[i]).to_upper():
+				var code := ch.unicode_at(0)
+				if code < 65 or code > 90:
+					starts = true
+					continue
+				if pass_number == 0 and candidates.is_empty() or pass_number == 1 and starts or pass_number == 2:
+					candidates.append(code)
+				starts = false
+			for code in candidates:
+				if not taken.has(code):
+					out[i] = code
+					taken[code] = true
+					break
+	for i in items.size():
+		if out[i] == 0:
+			for code in range(65, 91):
+				if not taken.has(code):
+					out[i] = code
+					taken[code] = true
+					break
+	return out
+
+
+## Where the highlight is on the display: the item's cell (a column of twenty, or the whole line).
+func _place_cursor() -> void:
+	if _mode == "menu":
+		var two := _count > 5
+		var column := _cursor / _rows if two else 0
+		overlay.program_cursor = Vector3i(_first_row + _cursor % _rows, column * 20 if two else 0, 20 if two else COLUMNS)
+	elif _mode == "yesno":
+		overlay.program_cursor = Vector3i(overlay.program.size() - 1, 0 if _cursor == 0 else 20, 20)
 
 
 func ask_yes_no(lines: Array) -> bool:
@@ -93,6 +161,8 @@ func ask_yes_no(lines: Array) -> bool:
 	shown.append(columns("Y  YES", "N  NO"))
 	show(shown)
 	_mode = "yesno"
+	_cursor = 1 # on NO: a stray Enter does not pay
+	_place_cursor()
 	await resolved
 	return bool(_answer)
 
@@ -156,18 +226,21 @@ func handle_key(key: InputEventKey) -> bool:
 	AudioManager.play_key()
 	match _mode:
 		"menu":
-			var number := _digit(key)
-			if number >= 1 and number <= _count:
+			var chosen := _menu_key(key)
+			if chosen > 0:
 				AudioManager.play_select()
-				_finish(number)
-			elif key.keycode == KEY_ESCAPE and _back > 0:
-				AudioManager.play_select()
-				_finish(_back)
+				_finish(chosen)
 		"yesno":
-			if key.keycode == KEY_Y:
-				_finish(true)
-			elif key.keycode == KEY_N or key.keycode == KEY_ESCAPE:
-				_finish(false)
+			match key.keycode:
+				KEY_Y:
+					_finish(true)
+				KEY_N, KEY_ESCAPE:
+					_finish(false)
+				KEY_LEFT, KEY_RIGHT, KEY_TAB, KEY_HOME, KEY_END:
+					_cursor = {KEY_LEFT: 0, KEY_HOME: 0, KEY_RIGHT: 1, KEY_END: 1}.get(key.keycode, 1 - _cursor)
+					_place_cursor()
+				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+					_finish(_cursor == 0)
 		"number":
 			var number := _digit(key)
 			if number >= 0 and _typed.length() < 6:
@@ -186,6 +259,44 @@ func handle_key(key: InputEventKey) -> bool:
 		"key":
 			_finish(key.keycode)
 	return true
+
+
+## What a key does in a menu: the item it takes (from 1), or 0 if it only moves the highlight or is
+## nothing. The arrows, Tab, Home, End and the page keys move; Enter and Space take the highlighted
+## item; a letter or a digit takes its own.
+func _menu_key(key: InputEventKey) -> int:
+	var step := 0
+	match key.keycode:
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			return _cursor + 1
+		KEY_ESCAPE:
+			return _back
+		KEY_DOWN, KEY_TAB:
+			step = 1
+		KEY_UP:
+			step = -1
+		KEY_RIGHT:
+			if _count > 5 and _cursor + _rows < _count:
+				step = _rows
+		KEY_LEFT:
+			if _count > 5 and _cursor - _rows >= 0:
+				step = -_rows
+		KEY_HOME, KEY_PAGEUP:
+			_cursor = 0
+			_place_cursor()
+		KEY_END, KEY_PAGEDOWN:
+			_cursor = _count - 1
+			_place_cursor()
+		_:
+			var number := _digit(key)
+			if number >= 1 and number <= _count:
+				return number
+			var at := _letters.find(key.keycode)
+			return at + 1 if at >= 0 else 0
+	if step != 0:
+		_cursor = posmod(_cursor + step, _count)
+		_place_cursor()
+	return 0
 
 
 ## A number put into the one being asked, as if typed (a click on a map).

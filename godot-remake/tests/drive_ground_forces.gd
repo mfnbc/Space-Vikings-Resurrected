@@ -45,7 +45,7 @@ func _drive() -> void:
 	# the menu and its refusals
 	await _fresh(func() -> void: GameState.planet_has_base[here] = false)
 	_check("the menu is up, nine commands in two columns", _at_menu() and _lines()[0] == "-GROUND FORCES-"
-			and _lines()[1] == _console.columns("1) ATTACK PLANET", "6) REPAIR/RESTOCK") and _globe.visible)
+			and _lines()[1] == _console.columns("A) ATTACK PLANET", "P) REPAIR/RESTOCK") and _globe.visible)
 	_tap(KEY_3)
 	await _frames(3)
 	_check("3 with no base: NO BASE, under the menu", _at_menu() and _menu_said() == "NO BASE")
@@ -409,7 +409,7 @@ func _title() -> String:
 
 
 func _at_menu() -> bool:
-	return _lines().size() > 1 and _lines()[1] == _console.columns("1) ATTACK PLANET", "6) REPAIR/RESTOCK")
+	return _lines().size() > 1 and _lines()[1] == _console.columns("A) ATTACK PLANET", "P) REPAIR/RESTOCK")
 
 
 ## What is said under the menu (after its five rows), run together.

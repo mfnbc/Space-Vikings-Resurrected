@@ -39,6 +39,8 @@ var message := "" ## what the display says, for a while, over its page
 var page: Array = [] ## lines another part of the flight (the radar) has put on the display
 var program: Array = [] ## what a program (ground forces, shore leave, the console) has written
 var program_open := false ## a program has the display: it grows to a screenful
+## What the program highlights: its line, the column it starts at and the columns across; no line (-1) for none.
+var program_cursor := Vector3i(-1, 0, 0)
 var hide_target := false ## the target bracket is not drawn (the radar is up)
 enum Mode { IDLE, NAV, HELP }
 var mode := Mode.IDLE
@@ -513,6 +515,8 @@ func _display(rect: Rect2) -> void:
 		lines.append("")
 		lines.append(columns("N  NAV DATA", "F1 KEYS"))
 	_write(lines.slice(0, rows), inner.position, scale, pitch_px)
+	if program_open:
+		_highlight(lines, inner.position, scale, pitch_px)
 	# a faint scan over the glass
 	for line in range(int(rect.position.y) + 4, int(rect.end.y) - 2, 3):
 		draw_line(Vector2(rect.position.x + 3.0, line), Vector2(rect.end.x - 3.0, line), Color(0.0, 0.0, 0.0, 0.16), 1.0)
@@ -533,6 +537,18 @@ func _taken() -> int:
 func _write(lines: Array, at: Vector2, scale: float, pitch_px: float) -> void:
 	for i in 20:
 		_crt("line%d" % i, lines[i] if i < lines.size() else "", at + Vector2(0.0, i * pitch_px), scale, 1.0)
+
+
+## The program's highlighted cell, in reverse: lit over, the text dark.
+func _highlight(lines: Array, at: Vector2, scale: float, pitch_px: float) -> void:
+	var row := program_cursor.x
+	if row < 0 or row >= lines.size():
+		return
+	var cell := Rect2(at + Vector2(program_cursor.y * BlockFont.ADVANCE * scale, row * pitch_px),
+			Vector2(program_cursor.z * BlockFont.ADVANCE * scale, pitch_px - scale))
+	draw_rect(cell, Color(LED.r, LED.g, LED.b, 0.9))
+	BlockFont.draw(self, str(lines[row]).substr(program_cursor.y, program_cursor.z).strip_edges(false, true),
+			cell.position, scale, Color(0.01, 0.05, 0.02))
 
 
 ## The position and the headings: the numbers big, their names small.

@@ -38,7 +38,7 @@ func _drive() -> void:
 	GameState.save_path = SAVE
 	# the command menu
 	await _open(func() -> void: GameState.ship_computer = 0.0)
-	_check("C puts the console up: the command menu", _lines() == ["-COMMAND MODE-", "1) COMPUTER", "2) GROUND FORCES", "3) RADAR", "4) END", "5) RETURN"]
+	_check("C puts the console up: the command menu", _lines() == ["-COMMAND MODE-", "C) COMPUTER", "G) GROUND FORCES", "R) RADAR", "E) END", "T) RETURN"]
 			and _overlay.program_open)
 	_tap(KEY_X)
 	await _frames(3)
@@ -54,10 +54,10 @@ func _drive() -> void:
 	_tap(KEY_1)
 	await _frames(3)
 	_check("the central computer: five choices (the galaxy map is in the directory)", _lines() == ["-CENTRAL COMPUTER-",
-			"1) NAVIGATION COMP.", "2) GALAXY DIRECTORY", "3) SHIP STATUS", "4) SUPPLIES REPORT", "5) RETURN"])
+			"N) NAVIGATION COMP.", "G) GALAXY DIRECTORY", "S) SHIP STATUS", "U) SUPPLIES REPORT", "R) RETURN"])
 	_tap(KEY_1)
 	await _frames(3)
-	_check("the navigation computer", _lines() == ["-NAVIGATION COMPUTER-", "1) DIRECTORY", "2) SET COURSE", "3) RETURN"])
+	_check("the navigation computer", _lines() == ["-NAVIGATION COMPUTER-", "D) DIRECTORY", "S) SET COURSE", "R) RETURN"])
 	_tap(KEY_2)
 	await _frames(3)
 	_check("a course is asked for", _console._mode == "number" and _lines().back().begins_with("ENTER DESIRED DESTINATION (1-20) "))
@@ -200,7 +200,7 @@ func _drive() -> void:
 	await _open(func() -> void: pass)
 	_tap(KEY_4)
 	await _frames(4)
-	_check("4: END, three choices", _lines() == ["-END GAME-", "1) SAVE GAME", "2) CONTINUE PRESENT GAME", "3) END GAME"])
+	_check("4: END, three choices", _lines() == ["-END GAME-", "S) SAVE GAME", "C) CONTINUE PRESENT GAME", "E) END GAME"])
 	_tap(KEY_X)
 	_tap(KEY_9)
 	await _frames(3)
