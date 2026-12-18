@@ -9,6 +9,24 @@ const ApproachRules = preload("res://scripts/rules/approach_rules.gd")
 ## the defender's reach band, and not flat space.
 const VIEW_RADIUS := 8.0
 
+## Where L1 and L2 sit, in planet radii (a first guess: Earth's).
+const HILL_RADIUS := 235.0
+
+## The direction of the sun in the map's plane, in radians, measured as the defender marker's angle is.
+const SUN_ANGLE := 2.4
+
+## The fraction of the scope's half-width that VIEW_RADIUS takes.
+const NEAR_SHARE := 0.7
+
+
+## The fraction (0 to 1) of the scope's half-width at which a distance r (planet radii) is drawn:
+## linear inside VIEW_RADIUS, then logarithmic from NEAR_SHARE at VIEW_RADIUS to 1.0 at HILL_RADIUS.
+static func radial(r: float) -> float:
+	if r <= VIEW_RADIUS:
+		return r / VIEW_RADIUS * NEAR_SHARE
+	var t := log(r / VIEW_RADIUS) / log(HILL_RADIUS / VIEW_RADIUS)
+	return NEAR_SHARE + (1.0 - NEAR_SHARE) * minf(t, 1.0)
+
 
 ## What the map draws, from the planet out: each a Dictionary of "kind", "label" and its lengths in
 ## planet radii ("radius", or "inner"/"outer" for a shell); the last is the defender itself.
@@ -27,4 +45,7 @@ static func markers(planet: Dictionary = ApproachRules.PLANET) -> Array:
 		{
 			"kind": "defender", "label": "DEFENDER", "radius": planet.defender, "angle": 0.0,
 		},
+		{"kind": "lagrange", "label": "L1", "radius": HILL_RADIUS, "angle": SUN_ANGLE},
+		{"kind": "lagrange", "label": "L2", "radius": HILL_RADIUS, "angle": SUN_ANGLE + PI},
+		{"kind": "sun", "label": "SUN", "radius": HILL_RADIUS, "angle": SUN_ANGLE},
 	]

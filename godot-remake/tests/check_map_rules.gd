@@ -17,6 +17,8 @@ func _ready() -> void:
 	_order()
 	_lengths()
 	_view_radius()
+	_radial()
+	_lagrange()
 	print("map rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -52,8 +54,8 @@ func _order() -> void:
 	var kinds := PackedStringArray()
 	for row in rows:
 		kinds.append(row.kind)
-	var want_kinds := ["planet", "air", "orbit", "orbit", "shell", "flat", "defender"]
-	_is("the markers come out planet, air, orbit, orbit, shell, flat, defender", kinds == PackedStringArray(want_kinds))
+	var want_kinds := ["planet", "air", "orbit", "orbit", "shell", "flat", "defender", "lagrange", "lagrange", "sun"]
+	_is("the markers come out planet, air, orbit, orbit, shell, flat, defender, lagrange, lagrange, sun", kinds == PackedStringArray(want_kinds))
 
 
 func _lengths() -> void:
@@ -75,7 +77,29 @@ func _lengths() -> void:
 	var flat: Dictionary = rows[5]
 	_near("flat space is at ApproachRules.FLAT_RADIUS", flat.radius, ApproachRules.FLAT_RADIUS)
 	for row in rows:
+		if row.kind == "lagrange" or row.kind == "sun":
+			continue
 		_is("%s lies inside flat space" % row.label, _reach(row) <= flat.radius)
+
+
+func _radial() -> void:
+	_near("radial(0.0) is 0", MapRules.radial(0.0), 0.0)
+	_near("radial(VIEW_RADIUS) equals NEAR_SHARE", MapRules.radial(MapRules.VIEW_RADIUS), MapRules.NEAR_SHARE)
+	_near("radial(HILL_RADIUS) is 1.0", MapRules.radial(MapRules.HILL_RADIUS), 1.0)
+
+	var prev := -1.0
+	for r in [1.0, 4.5, 8.0, 20.0, 100.0, 235.0]:
+		var frac: float = MapRules.radial(r)
+		_is("radial grows with r at %.1f" % r, frac > prev)
+		prev = frac
+
+
+func _lagrange() -> void:
+	var rows: Array = MapRules.markers()
+	var l1: Dictionary = rows[7]
+	var l2: Dictionary = rows[8]
+	_near("L2 angle is L1 angle plus PI", l2.angle, l1.angle + PI)
+	_is("NEAR_SHARE is between 0.5 and 0.9", MapRules.NEAR_SHARE >= 0.5 and MapRules.NEAR_SHARE <= 0.9)
 
 
 func _view_radius() -> void:

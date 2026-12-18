@@ -118,13 +118,17 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var width := 960.0 if identify else 600.0
+	var width := 960.0 if identify else minf(size.x - 40.0, 1100.0)
 	var area := Rect2(size.x * 0.5 - width / 2.0, 28.0, width, size.y - HudOverlay.panel_height(size.x) - 48.0)
 	# the window's glass, a little darker (and darker still at an arrival, where the flight behind it is not wanted)
 	draw_rect(area, Color(0.0, 0.03, 0.02, 0.78 if approach.is_empty() else 0.94))
 	_brackets(area)
 	var flicker := 1.0 - 0.04 * absf(sin(_turn * 31.0) * sin(_turn * 9.7))
-	var side := minf(area.size.y - 48.0, 440.0)
+	var side: float
+	if identify:
+		side = minf(area.size.y - 48.0, 440.0)
+	else:
+		side = minf(area.size.y - 48.0, area.size.x - 48.0)
 	var map := Rect2(area.position + Vector2(24.0, 24.0), Vector2.ONE * side)
 	if not identify:
 		map.position.x = area.get_center().x - side / 2.0
@@ -216,35 +220,57 @@ func _brackets(area: Rect2) -> void:
 func _orbital_map(map: Rect2, flicker: float) -> void:
 	_scope_frame(map, flicker)
 	var centre := map.get_center()
-	var unit := map.size.x * 0.5 / MapRules.VIEW_RADIUS
+	var half := map.size.x * 0.5
 	for marker in MapRules.markers():
 		match marker.kind:
 			"planet":
-				var r: float = unit * marker.radius
+				var r: float = half * MapRules.radial(marker.radius)
 				draw_arc(centre, r, 0.0, TAU, 96, _tint(CYAN, flicker), 1.6, true)
 				draw_arc(centre, r, 0.0, TAU, 96, Color(CYAN, 0.16), 6.0, true)
+				# lit side: brighter arc over the half facing the sun
+				draw_arc(centre, r, -(MapRules.SUN_ANGLE + PI / 2.0), -(MapRules.SUN_ANGLE - PI / 2.0), 96, CYAN, 2.4, true)
 				_vline(centre + Vector2(-r, 0), centre + Vector2(r, 0), CYAN, 1.0)
 				_vline(centre + Vector2(0, -r), centre + Vector2(0, r), CYAN, 1.0)
 			"air":
-				draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, Color(CYAN, 0.2), 1.0, true)
+				draw_arc(centre, half * MapRules.radial(marker.radius), 0.0, TAU, 96, Color(CYAN, 0.2), 1.0, true)
 			"orbit":
 				if marker.label == "GEOSYNC":
-					draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, _tint(Color(PHOSPHOR, 0.5), flicker), 1.2, true)
-					BlockFont.draw(self, "GEOSYNC", centre + Vector2(-35.0, -unit * marker.radius - 14.0), 1.0, Color(PHOSPHOR, 0.6))
+					var gr: float = half * MapRules.radial(marker.radius)
+					draw_arc(centre, gr, 0.0, TAU, 96, _tint(Color(PHOSPHOR, 0.5), flicker), 1.2, true)
+					BlockFont.draw(self, "GEOSYNC", centre + Vector2(-35.0, -gr - 14.0), 1.0, Color(PHOSPHOR, 0.6))
 				elif marker.label == "DEFENDER":
 					if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
-						draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, _tint(Color(AMBER, 0.45), flicker), 1.0, true)
+						draw_arc(centre, half * MapRules.radial(marker.radius), 0.0, TAU, 96, _tint(Color(AMBER, 0.45), flicker), 1.0, true)
 			"shell":
 				if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
-					draw_arc(centre, unit * marker.inner, 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
-					draw_arc(centre, unit * marker.outer, 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
+					draw_arc(centre, half * MapRules.radial(marker.inner), 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
+					draw_arc(centre, half * MapRules.radial(marker.outer), 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
 			"flat":
 				pass # outside the view
 			"defender":
 				if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
 					var angle: float = marker.angle
-					var spot: Vector2 = centre + Vector2(cos(angle), -sin(angle)) * unit * marker.radius
+					var spot: Vector2 = centre + Vector2(cos(angle), -sin(angle)) * half * MapRules.radial(marker.radius)
 					_wire_icon(spot, RadarRules.ship_id_program(GameState.orbital_defender_tier), 30.0, _tint(AMBER, flicker))
+			"lagrange":
+				var angle: float = marker.angle
+				var spot: Vector2 = centre + Vector2(cos(angle), -sin(angle)) * half * MapRules.radial(marker.radius)
+				_vline(spot + Vector2(-3.0, 0.0), spot + Vector2(3.0, 0.0), PHOSPHOR, 1.0)
+				_vline(spot + Vector2(0.0, -3.0), spot + Vector2(0.0, 3.0), PHOSPHOR, 1.0)
+				BlockFont.draw(self, marker.label, spot + Vector2(6.0, -6.0), 1.0, PHOSPHOR)
+			"sun":
+				var angle: float = marker.angle
+				var dir := Vector2(cos(angle), -sin(angle))
+				# draw a short line from radial 0.93 to 0.99 along the angle, in AMBER
+				var r_in := half * 0.93
+				var r_out := half * 0.99
+				_vline(centre + dir * r_in, centre + dir * r_out, AMBER, 1.6)
+				var label_pos: Vector2 = centre + dir * (half * 0.88)
+				BlockFont.draw(self, "SUN", label_pos + Vector2(-10.0, -14.0), 1.0, AMBER)
+	# part (d): faint dotted circle at the scale-change point
+	var scale_r := half * MapRules.NEAR_SHARE
+	draw_arc(centre, scale_r, 0.0, TAU, 96, Color(PHOSPHOR, 0.25), 1.0, true)
+	BlockFont.draw(self, "SCALE", centre + Vector2(-14.0, -scale_r - 12.0), 1.0, Color(PHOSPHOR, 0.35))
 
 
 ## The scope's frame and the ticks along its edges.
