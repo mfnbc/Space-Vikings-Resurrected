@@ -3,8 +3,9 @@ extends Node
 ## numbers are first guesses to be tuned by play; what is held here is that income comes from cities
 ## less damage and a bad year, that prospecting leaves the world alone but for the round's income,
 ## that a tribute moves exactly TRIBUTE_ASK or nothing when the treasury cannot pay it, that a grant
-## raises the stake and stops at GRANT_CAP, that a full stake relieves all wear, and that a fixed seed
-## plays the same rounds twice.
+## raises the stake and stops at GRANT_CAP, that a full stake relieves all wear, that a fixed seed
+## plays the same rounds twice, and that the planet decides by payoff: one of the three answers, the
+## same answer every time for the same world, and resistance against a raider it can outlast.
 ##
 ##   godot --headless --path godot-remake res://tests/check_sim_rules.tscn
 
@@ -22,6 +23,7 @@ func _ready() -> void:
 	_wear()
 	_replay()
 	_policies()
+	_payoff()
 	print("sim rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -184,3 +186,34 @@ func _policies() -> void:
 	_is("the granter pays while the treasury is at least the ask", SimRules.choose_answer(granter, rich) == "TRIBUTE")
 	_is("the granter grants below the ask", SimRules.choose_answer(granter, poor) == "GRANT")
 	_is("the granter grants a broke treasury", SimRules.choose_answer(granter, broke) == "GRANT")
+
+
+## The planet decides by payoff: it answers with one of the three, leaves the world as it found it, and
+## gives the same answer twice for the same world. Against a raider with 50 troops -- two raids' worth
+## of losses inside the horizon -- resisting costs less than paying or granting land away.
+func _payoff() -> void:
+	var planet := SimRules.new_planet()
+	var raider := SimRules.new_raider()
+	var before_planet: Dictionary = planet.duplicate()
+	var before_raider: Dictionary = raider.duplicate()
+	var raider_policy: Dictionary = SimRules.RAIDER_POLICIES["raider"]
+
+	var answer: String = SimRules.payoff_answer(planet, raider, raider_policy)
+	_is("the payoff answer is one of the three", ["RESIST", "TRIBUTE", "GRANT"].has(answer))
+	_is("payoff leaves the planet unchanged", planet == before_planet)
+	_is("payoff leaves the raider unchanged", raider == before_raider)
+
+	var again: String = SimRules.payoff_answer(planet, raider, raider_policy)
+	_is("the same world gives the same answer twice", again == answer)
+
+	var weak := SimRules.new_raider()
+	weak.troops = 50
+	var weak_answer: String = SimRules.payoff_answer(SimRules.new_planet(), weak, raider_policy)
+
+	# A raider with 50 troops is out of troops after one resisted raid, so resisting costs the planet
+	# only that raid's loot and leaves its land and cities whole; tribute and grant keep it alive to be
+	# raided again. The brief holds this answer, so it is held here too.
+	_is("a planet that can outlast a weak raider resists", weak_answer == "RESIST")
+
+	var five := SimRules.new_planet(5)
+	_near("new_planet takes the number of cities", float(five.cities), 5.0)

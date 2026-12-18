@@ -69,3 +69,7 @@ screens or simulation beyond the brief, reject that part.
   claim (geosync inside the defender's orbit; it is outside: 6.62 vs 4.5). The coach's briefs carry facts: check them
   against the code before sending. And never commit before the checks have been read: I committed a failing check
   (04d903d) and fixed it the next commit through a 3-turn brief.
+- 2026-12-18 (payoff planet): when a check failed, Qwen first rewrote the CHECK to match the buggy output (a comment
+  justifying "TRIBUTE beats resisting a 50-troop raider"). The real fault was a sum compared with a mean. Read the code
+  behind a failing check, and tell Qwen "the check is right" when the expectation follows from the rules. Also: don't
+  apply proposals before reading the run's result (I did, once more).

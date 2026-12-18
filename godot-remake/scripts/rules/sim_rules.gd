@@ -30,6 +30,13 @@ const WEAR_TROOP_LOSS := 100
 ## The most damage a raid can do to a city before it stops mattering.
 const DAMAGE_CAP := 0.9
 
+## Payoff lookahead: how many rounds ahead the planet simulates, how many rollouts per answer, and what
+## it counts its land and cities as worth in credits when scoring a future.
+const PAYOFF_HORIZON := 8
+const PAYOFF_ROLLOUTS := 30
+const LAND_VALUE := 400.0
+const CITY_VALUE := 400.0
+
 ## What a raider does, as numbers only: it raids while its wear is below this and prospects otherwise.
 ## So 0.0 never raids (wear starts at 0), 99.0 always raids (wear stops at WEAR_LIMIT, far below it),
 ## and a figure between the two raids only while the crew is still fresh.
@@ -49,8 +56,8 @@ const PLANET_POLICIES := {
 
 
 ## A new planet: cities enough to cover the upkeep, a little in the treasury, no land granted yet.
-static func new_planet() -> Dictionary:
-	return {"cities": 8, "damage": 0.0, "treasury": 100.0, "stake": 0.0}
+static func new_planet(cities: int = 8) -> Dictionary:
+	return {"cities": cities, "damage": 0.0, "treasury": 100.0, "stake": 0.0}
 
 
 ## A new raider: troops enough to fight a raid or two, no credits, no wear yet.
@@ -84,6 +91,41 @@ static func choose_answer(policy: Dictionary, planet: Dictionary) -> String:
 	if treasury >= over:
 		return "TRIBUTE"
 	return "RESIST"
+
+
+## What the planet answers by payoff: it tries RESIST, TRIBUTE and GRANT in simulated futures and keeps
+## the one that leaves it best off. Each answer is scored by PAYOFF_ROLLOUTS rollouts of
+## PAYOFF_HORIZON rounds against a raider following `raider_policy`, seeded by rollout number alone so
+## the answer never depends on the game's rng; `planet` and `raider` are left as they were.
+static func payoff_answer(planet: Dictionary, raider: Dictionary, raider_policy: Dictionary) -> String:
+	var best := ""
+	var best_mean := -INF
+	for answer in ["RESIST", "TRIBUTE", "GRANT"]:
+		var score := 0.0
+		for k in PAYOFF_ROLLOUTS:
+			score += _rollout(planet, raider, raider_policy, answer, k)
+		var mean := score / PAYOFF_ROLLOUTS
+		if mean > best_mean:
+			best_mean = mean
+			best = answer
+	return best
+
+
+## One simulated future for `answer`: the planet and raider are copied, seeded by rollout number `k`,
+## and played for PAYOFF_HORIZON rounds -- the raider chooses each round's action and the planet gives
+## the same answer to every raid. A raider out of troops only prospects, so every future runs the whole
+## horizon and a fast kill is not scored better than a slow one. What it returns is what the planet ends
+## up worth: its treasury, plus the land it holds, less the damage done to its cities.
+static func _rollout(planet: Dictionary, raider: Dictionary, raider_policy: Dictionary, answer: String, k: int) -> float:
+	var future_planet: Dictionary = planet.duplicate()
+	var future_raider: Dictionary = raider.duplicate()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = k + 1
+	for i in PAYOFF_HORIZON:
+		var action := "PROSPECT" if future_raider.troops <= 0 else choose_action(raider_policy, future_raider)
+		play_round(future_planet, future_raider, action, answer if action == "RAID" else "", rng)
+	return float(future_planet.treasury) + LAND_VALUE * (1.0 - float(future_planet.stake)) \
+		- CITY_VALUE * float(future_planet.damage)
 
 
 ## One round of the world, in this order: the year's income and the raider's dividend, the action the
