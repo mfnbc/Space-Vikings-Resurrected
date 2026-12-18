@@ -5,11 +5,9 @@ description: Delegate GDScript work in this project's godot-remake to the local 
 
 # Delegating GDScript work to the local model
 
-The local model writes the GDScript; I brief, check and decide. It reads the project, searches the engine's class
-reference and the GDScript guides (the `godot` corpus), has the engine compile every proposal, runs the project's own
-checks, and writes **proposals** (`<path>.proposed`). It never writes a project file. The contract is
-`godot-remake/contracts/godot_developer.toml`; the tools (check_gd_syntax, run_godot, search_godot_docs) and
-`ai-rag-godot` are in the ai.nu fork (ai/data/tools/godot.nu, ai/code.nu).
+The local model writes the GDScript; I brief, check and decide. It reads the project, has the engine compile every
+proposal, runs the project's own checks, and writes **proposals** (`<path>.proposed`). It never writes a project file. The contract is
+`godot-remake/contracts/godot_developer.toml`; the tools (check_gd_syntax, run_godot) are in the ai.nu fork (ai/data/tools/godot.nu, ai/code.nu).
 
 ## Before the first run, and after a Godot upgrade
 
