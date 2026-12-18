@@ -46,6 +46,7 @@ const ApproachProgram = preload("res://scripts/flight/approach_program.gd")
 const EndProgram = preload("res://scripts/flight/end_program.gd")
 const RadarRules = preload("res://scripts/rules/radar_rules.gd")
 const ComRules = preload("res://scripts/rules/com_rules.gd")
+const MapRules = preload("res://scripts/rules/map_rules.gd")
 
 ## The world is this much bigger than the original's units: every distance, size and range of the
 ## game's world, its speeds with them, so the time to reach anything is what it was; the weapons'
@@ -141,13 +142,14 @@ func _ready() -> void:
 	add_child(_space_root)
 	_air_root = Node3D.new()
 	add_child(_air_root)
-	_sun_light.look_at_from_position(Vector3.ZERO, -FlightRules.place(SUN))
+	# The sun's light travels from the sun toward the planet: a DirectionalLight3D shines along its -Z.
+	_sun_light.global_basis = Basis.looking_at(-MapRules.sun_vector(), Vector3.UP)
 	_sun_light.light_energy = 1.6
 	# a cool fill from the other side, so that the dark side of a ship still has its shape
 	_fill = DirectionalLight3D.new()
 	_fill.light_color = Color(0.55, 0.65, 0.95)
 	add_child(_fill)
-	_fill.look_at_from_position(Vector3.ZERO, FlightRules.place(SUN) + Vector3(0.0, -0.4, 0.0) * FlightRules.place(SUN).length())
+	_fill.look_at_from_position(Vector3.ZERO, MapRules.sun_vector() + Vector3(0.0, -0.4, 0.0) * MapRules.sun_vector().length())
 	_make_planet() # one planet, with its ground drawn on it: the ship flies from orbit to the ground over it
 	_make_defender()
 	_make_stars()
@@ -652,7 +654,9 @@ func _make_planet() -> void:
 	var planet := GameState.current_planet
 	material.set_shader_parameter("tech", float(GameState.planet_tech[planet]))
 	material.set_shader_parameter("seed", float(planet + 1))
-	material.set_shader_parameter("sun_direction", FlightRules.place(SUN))
+	# The planet is never rotated (no basis on it, only a uniform scale above it), so the map's world
+	# sun is also its object-space sun.
+	material.set_shader_parameter("sun_direction", MapRules.sun_vector())
 	var cities := PackedVector3Array()
 	for point in _points():
 		if point.length() < CLUSTER_RADIUS:
@@ -711,7 +715,7 @@ func _make_clouds() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://assets/shaders/clouds.gdshader")
 	material.set_shader_parameter("seed", float(GameState.current_planet + 1))
-	material.set_shader_parameter("sun_direction", FlightRules.place(SUN))
+	material.set_shader_parameter("sun_direction", MapRules.sun_vector())
 	material.set_shader_parameter("world_scale", WORLD_SCALE)
 	material.set_shader_parameter("planet_radius", Terrain.PLANET_RADIUS)
 	_clouds = MeshInstance3D.new()
