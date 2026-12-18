@@ -15,8 +15,7 @@ extends Node
 ## The keys are a text interface's, as in NetHack and vi: the arrows (and Tab, Home, End) move a
 ## highlight over a menu and Enter or Space takes it; every item has a letter, shown beside it, that
 ## takes it at once (the digits do as well); Escape goes one menu back, and from the top menu to the
-## flight, whose switches are its HUD (C comes back to the console, at the item it left). The
-## letters never include H, J, K or L, which stay free for moving (vi's way).
+## flight, whose switches are its HUD (C comes back to the console, at the item it left).
 
 signal key_pressed(keycode: int)
 signal resolved
@@ -108,12 +107,9 @@ func menu(title: String, items: Array, said: Array = [], header: Array = [], bac
 
 
 ## A letter for each item, as a keycode: the first letter of its name if no earlier item has it, else
-## the first letter of a later word, else any letter in it, else any left. H, J, K and L are kept
-## for moving, so no item has them.
+## the first letter of a later word, else any letter in it, else any left.
 static func letters(items: Array) -> Array:
 	var taken := {}
-	for reserved in [KEY_H, KEY_J, KEY_K, KEY_L]:
-		taken[reserved] = true
 	var out: Array = []
 	out.resize(items.size())
 	out.fill(0)

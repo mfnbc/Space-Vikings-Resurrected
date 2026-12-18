@@ -48,7 +48,6 @@ func _drive() -> void:
 	_check("what the last command said is under it", _overlay.program.back() == "NO BASE")
 	_tap(KEY_0)
 	_tap(KEY_X)
-	_tap(KEY_J) # kept for moving: no item has it
 	await _frames(2)
 	_check("a key that is no choice does nothing", not _done)
 	_tap(KEY_7)
@@ -62,8 +61,7 @@ func _drive() -> void:
 	var distinct := {}
 	for letter in letters:
 		distinct[letter] = true
-	_check("every item has its own letter, none H J K or L", distinct.size() == items.size()
-			and not (KEY_H in letters or KEY_J in letters or KEY_K in letters or KEY_L in letters))
+	_check("every item has its own letter", distinct.size() == items.size())
 	_check("the letter is the item's first where it can be", letters[0] == KEY_A and letters[1] == KEY_R and letters[7] == KEY_C)
 	_run(func() -> Variant: return await _console.menu("TUI", items, [], [], items.size()))
 	await _frames(3)

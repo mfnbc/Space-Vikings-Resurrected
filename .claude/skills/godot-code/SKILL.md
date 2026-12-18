@@ -13,8 +13,8 @@ checks, and writes **proposals** (`<path>.proposed`). It never writes a project 
 
 ## Before the first run, and after a Godot upgrade
 
-- The reasoner must be up (`ai-purpose`). Build or refresh the corpus: `nu -c 'use ai *; ai-rag-godot'`
-  (signatures from `godot --doctool` for the installed engine, plus the GDScript guides).
+- The reasoner must be up (`ai-purpose`). No documentation corpus is used: Qwen does better trying and fixing
+  (contract v2+). `ai-rag-godot` exists in ai.nu if that is ever revisited (needs an embedder).
 - gdlint lives in `$nu.cache-dir/ai-code/gdtoolkit` (a venv with `pip install gdtoolkit`).
 
 ## Brief
@@ -27,6 +27,8 @@ nu -c 'use ~/prj/ai.nu/ai *; ai-code "<task>" --contracts contracts -c godot-dev
 - Steps (`-s [...]`), smallest real version first, one piece per step; names, inputs and outputs stated; an example
   where behaviour is not obvious. `-f` puts the files in front of it.
 - Name the test that must pass (`res://tests/check_<x>_rules.tscn` or `drive_<x>.tscn`); say whether to extend it.
+- Quick mode: `--no-think --try '<nu code that runs the test in the copy and errors on a nonzero exit>'` (see the first
+  trial); the engine's check and the test correct the model, not a long brief.
 - A long task goes in a background Bash call; its log is in `$nu.data-dir/ai-code/`.
 - Write long briefs with the Write tool into a file; do not compose them through the shell.
 
@@ -48,3 +50,8 @@ screens or simulation beyond the brief, reject that part.
 ## Lessons
 
 - 2026-12-18: first version. Nothing learned yet.
+- 2026-12-18, first trial (stop reserving H J K L in crt_console.letters, v2 contract, quick mode `--no-think --try` running
+  drive_console in the scratch copy): 11 turns, ~10 minutes, minimal and correct diff across two files; it kept the
+  test's other checks. It called GameState/AudioManager "pre-existing compile errors": the syntax check compiles one
+  script alone, so autoload names look undeclared (contract v3 says so). I ran every driver after applying: all 0 wrong.
+  No docs corpus is used (Qwen tries and fixes better than it reads); ai-rag-godot stays in ai.nu, unused.
