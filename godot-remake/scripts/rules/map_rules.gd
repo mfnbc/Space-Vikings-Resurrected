@@ -45,7 +45,17 @@ static func markers(planet: Dictionary = ApproachRules.PLANET) -> Array:
 		{
 			"kind": "defender", "label": "DEFENDER", "radius": planet.defender, "angle": 0.0,
 		},
-		{"kind": "lagrange", "label": "L1", "radius": HILL_RADIUS, "angle": SUN_ANGLE},
 		{"kind": "lagrange", "label": "L2", "radius": HILL_RADIUS, "angle": SUN_ANGLE + PI},
 		{"kind": "sun", "label": "SUN", "radius": HILL_RADIUS, "angle": SUN_ANGLE},
+		{"kind": "far", "label": "L3", "radius": HILL_RADIUS, "angle": SUN_ANGLE},
+		{"kind": "far", "label": "L4", "radius": HILL_RADIUS, "angle": SUN_ANGLE - PI / 3.0},
+		{"kind": "far", "label": "L5", "radius": HILL_RADIUS, "angle": SUN_ANGLE + PI / 3.0},
+		{"kind": "scale_ring", "label": "20", "radius": 20.0},
+		{"kind": "scale_ring", "label": "50", "radius": 50.0},
+		{"kind": "scale_ring", "label": "100", "radius": 100.0},
 	]
+
+
+## The sun's direction in the world, the same sun the map shows: a unit vector in the map's plane.
+static func sun_vector() -> Vector3:
+	return Vector3(cos(SUN_ANGLE), 0.0, -sin(SUN_ANGLE))

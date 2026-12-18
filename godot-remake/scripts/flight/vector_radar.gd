@@ -211,6 +211,13 @@ func _brackets(area: Rect2) -> void:
 		_vline(at, at + Vector2(0.0, arm * direction.y), PHOSPHOR)
 
 
+## A ring of short dashes: the cue that a distance is read off a scale rather than seen as an orbit.
+func _dotted_arc(centre: Vector2, radius: float, colour: Color) -> void:
+	for i in range(60):
+		var from := float(i) * 6.0 * PI / 180.0
+		draw_arc(centre, radius, from, from + 3.0 * PI / 180.0, 4, colour, 1.0, true)
+
+
 ## @witness RADAR 2000-2042
 ## @witness-asm 24576, 37936
 ## The original's radar was the flight's view from straight above (CALL 24576);
@@ -221,14 +228,18 @@ func _orbital_map(map: Rect2, flicker: float) -> void:
 	_scope_frame(map, flicker)
 	var centre := map.get_center()
 	var half := map.size.x * 0.5
+	var ring_index := 0
 	for marker in MapRules.markers():
 		match marker.kind:
 			"planet":
 				var r: float = half * MapRules.radial(marker.radius)
 				draw_arc(centre, r, 0.0, TAU, 96, _tint(CYAN, flicker), 1.6, true)
 				draw_arc(centre, r, 0.0, TAU, 96, Color(CYAN, 0.16), 6.0, true)
-				# lit side: brighter arc over the half facing the sun
-				draw_arc(centre, r, -(MapRules.SUN_ANGLE + PI / 2.0), -(MapRules.SUN_ANGLE - PI / 2.0), 96, CYAN, 2.4, true)
+				# lit side: a bright arc over the half facing the sun, and a second one just outside it;
+				# the dark half is drawn faint rather than left to the plain circle
+				draw_arc(centre, r, -(MapRules.SUN_ANGLE + PI / 2.0), -(MapRules.SUN_ANGLE - PI / 2.0), 96, CYAN, 4.0, true)
+				draw_arc(centre, r + 3.0, -(MapRules.SUN_ANGLE + PI / 2.0), -(MapRules.SUN_ANGLE - PI / 2.0), 96, Color(CYAN, 0.6), 1.4, true)
+				draw_arc(centre, r, -(MapRules.SUN_ANGLE - PI / 2.0), -(MapRules.SUN_ANGLE + PI / 2.0), 96, Color(CYAN, 0.35), 1.2, true)
 				_vline(centre + Vector2(-r, 0), centre + Vector2(r, 0), CYAN, 1.0)
 				_vline(centre + Vector2(0, -r), centre + Vector2(0, r), CYAN, 1.0)
 			"air":
@@ -265,12 +276,27 @@ func _orbital_map(map: Rect2, flicker: float) -> void:
 				var r_in := half * 0.93
 				var r_out := half * 0.99
 				_vline(centre + dir * r_in, centre + dir * r_out, AMBER, 1.6)
-				var label_pos: Vector2 = centre + dir * (half * 0.88)
-				BlockFont.draw(self, "SUN", label_pos + Vector2(-10.0, -14.0), 1.0, AMBER)
-	# part (d): faint dotted circle at the scale-change point
+				var label_pos: Vector2 = centre + dir * (half * 0.84)
+				BlockFont.draw(self, "SUN", label_pos + Vector2(-50.0, -14.0), 1.0, AMBER)
+			"scale_ring":
+				var ring_radius := half * MapRules.radial(marker.radius)
+				_dotted_arc(centre, ring_radius, Color(PHOSPHOR, 0.18))
+				var a := 0.35 * float(ring_index + 1)
+				BlockFont.draw(self, marker.label, centre + Vector2(cos(a), sin(a)) * ring_radius + Vector2(4.0, 0.0), 1.0, Color(PHOSPHOR, 0.45))
+				ring_index += 1
+			"far":
+				var angle: float = marker.angle
+				var dir := Vector2(cos(angle), -sin(angle))
+				_vline(centre + dir * (half * 0.90), centre + dir * (half * 0.97), Color(PHOSPHOR, 0.7), 1.6)
+				var label_pos: Vector2 = centre + dir * (half * 0.84)
+				BlockFont.draw(self, marker.label, label_pos + Vector2(-10.0, -14.0), 1.0, PHOSPHOR)
+				if marker.label == "L3":
+					BlockFont.draw(self, "BEHIND SUN", label_pos + Vector2(-40.0, -2.0), 1.0, Color(PHOSPHOR, 0.6))
+	# part (d): the ring where the scale stops being linear; beyond it distances are logarithmic
 	var scale_r := half * MapRules.NEAR_SHARE
-	draw_arc(centre, scale_r, 0.0, TAU, 96, Color(PHOSPHOR, 0.25), 1.0, true)
-	BlockFont.draw(self, "SCALE", centre + Vector2(-14.0, -scale_r - 12.0), 1.0, Color(PHOSPHOR, 0.35))
+	_dotted_arc(centre, scale_r, Color(PHOSPHOR, 0.25))
+	BlockFont.draw(self, "LINEAR", centre + Vector2(-18.0, -scale_r + 12.0), 1.0, Color(PHOSPHOR, 0.35))
+	BlockFont.draw(self, "LOG", centre + Vector2(-10.0, -scale_r - 20.0), 1.0, Color(PHOSPHOR, 0.35))
 
 
 ## The scope's frame and the ticks along its edges.
