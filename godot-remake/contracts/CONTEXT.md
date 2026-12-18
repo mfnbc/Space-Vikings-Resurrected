@@ -19,6 +19,9 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - The console is a text interface (NetHack/vi): arrows highlight, Enter selects, each item has a mnemonic letter,
   Escape goes one menu back. Arrow keys are assumed present; vi keys are a nicety, not required.
 - Y (or H) asks the destination then jumps; N is nav data.
+- Everything is drawn true size (planets, defenders). What is too small to see gets an ICON on the map (fixed pixel size, at the
+  true position, its true size in the label) and a MARKER (a bracket) in the real window; never a bigger body.
+- The well is shown as numbers (energy, delta-v), not as a picture: the map is the near region only, no L-points plotted.
 - Backstory is not a feature: do not build the reasons the world is as it is.
 
 ## Not built yet (do not build unless the brief says so)
