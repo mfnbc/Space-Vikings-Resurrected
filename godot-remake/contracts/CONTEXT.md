@@ -24,6 +24,13 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - The well is shown as numbers (energy, delta-v), not as a picture: the map is the near region only, no L-points plotted.
 - Backstory is not a feature: do not build the reasons the world is as it is.
 
+## The commitment ladder (decided)
+- Leaving is position only: be at the edge of flat space (25 radii) and jump; no escape speed needed.
+- Places by exit cost: L2 (nearly free, no time), geosync (about 0.4 energy, about 2 days), low orbit (about 1.5), then
+  landing, which is the one-way door (at the 1 g cap take-off needs the daring option). Parking itself is almost free;
+  the energy sinks are the arrival brake, take-off, and tribute.
+- The tender meets the ship in flat space at the arrival point, not at L2.
+
 ## Not built yet (do not build unless the brief says so)
 - Lagrange-point start and a table of places with reach/upkeep/leave energy; the friendly occupation; names.
 
