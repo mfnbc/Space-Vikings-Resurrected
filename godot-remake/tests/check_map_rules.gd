@@ -65,9 +65,9 @@ func _lengths() -> void:
 	var geosync: Dictionary = rows[2]
 	_near("geosync is the synchronous radius for the day", geosync.radius, ApproachRules.geosync_radius(planet.spin))
 	_is("geosync lies outside the air", geosync.radius > air.radius)
-	_is("geosync lies inside the defender's orbit", geosync.radius < planet.defender)
 
 	var shell: Dictionary = rows[4]
+	_is("geosync lies outside the defender's reach band", geosync.radius > shell.outer)
 	_is("the shell's inner is less than the defender's orbit", shell.inner < planet.defender)
 	_is("the shell's outer is more than the defender's orbit", shell.outer > planet.defender)
 

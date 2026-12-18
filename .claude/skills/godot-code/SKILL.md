@@ -65,3 +65,7 @@ screens or simulation beyond the brief, reject that part.
   `--resume` brief that said "keep these, stop reading, here is the missing file's exact text", then step 2 with the exact
   line numbers of each edit (the coach's glue). Both landed in 16 turns; diffs matched the brief; I ran eight checks
   and drivers: all 0 wrong. For a stepped task, give each step's edit sites and the exact text of any file that is boilerplate.
+- 2026-12-18, map data (one step, contract v4, 20 turns): code right as briefed, and its check faithfully held MY wrong
+  claim (geosync inside the defender's orbit; it is outside: 6.62 vs 4.5). The coach's briefs carry facts: check them
+  against the code before sending. And never commit before the checks have been read: I committed a failing check
+  (04d903d) and fixed it the next commit through a 3-turn brief.
