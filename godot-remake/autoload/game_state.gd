@@ -318,6 +318,7 @@ var ship_energy: float = 63.0         # $38199 — special: repairs cap at
 	# 63, not 100 (SHORE LEAVE.bas line 2524's distinct formula; the
 	# blob's own starting value is already exactly 63, independently
 	# confirming the cap)
+var parked_at: String = "L2"          # where the ship is parked: a key of PlacesRules.PLACES, or "" under way
 var ship_engine1: float = 100.0       # $38198
 var ship_engine2: float = 100.0       # $38197
 var ship_computer: float = 100.0      # $38196
@@ -470,6 +471,7 @@ func start_new_game() -> void:
 
 	ship_shield = 100.0
 	ship_energy = 63.0
+	parked_at = "L2"
 	ship_engine1 = 100.0
 	ship_engine2 = 100.0
 	ship_computer = 100.0
@@ -530,6 +532,7 @@ func save_to_disk(path: String = save_path) -> bool:
 		"damage_alert_active": damage_alert_active,
 		"flight_escort_fighters": flight_escort_fighters,
 		"ship_shield": ship_shield, "ship_energy": ship_energy,
+		"parked_at": parked_at,
 		"ship_engine1": ship_engine1, "ship_engine2": ship_engine2,
 		"ship_computer": ship_computer, "ship_radar": ship_radar,
 		"ship_env_control": ship_env_control, "ship_hull": ship_hull,
@@ -601,6 +604,7 @@ func load_from_disk(path: String = save_path) -> void:
 	flight_escort_fighters = data.get("flight_escort_fighters", flight_escort_fighters)
 	ship_shield = data.get("ship_shield", ship_shield)
 	ship_energy = data.get("ship_energy", ship_energy)
+	parked_at = data.get("parked_at", "L2")
 	ship_engine1 = data.get("ship_engine1", ship_engine1)
 	ship_engine2 = data.get("ship_engine2", ship_engine2)
 	ship_computer = data.get("ship_computer", ship_computer)

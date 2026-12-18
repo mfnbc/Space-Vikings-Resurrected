@@ -60,3 +60,8 @@ screens or simulation beyond the brief, reject that part.
   test's other checks. It called GameState/AudioManager "pre-existing compile errors": the syntax check compiles one
   script alone, so autoload names look undeclared (contract v3 says so). I ran every driver after applying: all 0 wrong.
   No docs corpus is used (Qwen tries and fixes better than it reads); ai-rag-godot stays in ai.nu, unused.
+- 2026-12-18, places table (two steps, one broad brief, contract v3): the first run read 20 files, proposed good code at
+  turn 29 and never ran a test or wrote the .tscn: 30 turns, no answer. Fix: gate_after = 8 (contract v4), and a short
+  `--resume` brief that said "keep these, stop reading, here is the missing file's exact text", then step 2 with the exact
+  line numbers of each edit (the coach's glue). Both landed in 16 turns; diffs matched the brief; I ran eight checks
+  and drivers: all 0 wrong. For a stepped task, give each step's edit sites and the exact text of any file that is boilerplate.

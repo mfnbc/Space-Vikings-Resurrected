@@ -17,6 +17,7 @@ func _ready() -> void:
 	# 38220 at SOL in a new game is ALPHA CENTAURI's threshold (seen
 	# live: analysis/live/jump/jump_live.log has secured=100).
 	_check("a new game has 100 for SOL's secured byte", GameState.planet_secured[0] == 100)
+	_check("a new game starts parked at L2", GameState.parked_at == "L2")
 
 	# Securing SOL while there writes 1 over that byte, and leaving
 	# stores it as the next planet's threshold.
@@ -38,6 +39,7 @@ func _ready() -> void:
 	GameState.ship_heading = 133
 	GameState.ship_speed = 42
 	GameState.credits = 4321.0
+	GameState.parked_at = "L1"
 	GameState.planet_scouted[6] = true
 	var secured: Array = GameState.planet_secured.duplicate()
 	var thresholds: Array = GameState.planet_defender_threshold.duplicate()
@@ -56,6 +58,7 @@ func _ready() -> void:
 			== [11, 222, 133])
 	_check("its speed", GameState.ship_speed == 42)
 	_check("the credits", GameState.credits == 4321.0)
+	_check("and the place it was parked at", GameState.parked_at == "L1")
 	_check("the scouted flags", GameState.planet_scouted[6] and not GameState.planet_scouted[5])
 	_check("the secured bytes", GameState.planet_secured == secured)
 	_check("the thresholds", GameState.planet_defender_threshold == thresholds)

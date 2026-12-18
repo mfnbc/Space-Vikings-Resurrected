@@ -11,7 +11,7 @@
 
 [metadata]
 name = "godot-developer"
-version = 3
+version = 4
 description = "Write and change this project's GDScript under review: engine-compiled, checks run, changes proposed, never applied"
 
 [role]
@@ -22,8 +22,8 @@ persona = "GDScript developer for the Space Vikings remake"
 verb = "Enact"
 tools = ["check_gd_syntax", "find_files", "read_file", "propose_edit", "propose_write", "run_godot"]
 max_iterations = 30
-# no proposal gate: the engine's compile and the project's checks keep the work moving, as for the plugin developer
-gate_after = 0
+# after 8 turns without a proposal only proposing and reading stay open (v4: it read 20 files before proposing, 2026-12-18)
+gate_after = 8
 
 [prompt]
 system = '''
@@ -105,5 +105,5 @@ Lessons (from review)
 - (More are added when review finds the model repeating a mistake.)
 
 Changes to this contract: v1 (2026-12-18) first version. v2: no documentation search (the embedder is not wanted: Qwen does
-better trying and fixing than reading); steps and ranges kept small. v3: autoload names in the syntax check.
+better trying and fixing than reading); steps and ranges kept small. v3: autoload names in the syntax check. v4: proposal gate after 8 turns.
 '''
