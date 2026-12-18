@@ -19,7 +19,7 @@ proposal, runs the project's own checks, and writes **proposals** (`<path>.propo
 
 ```nu
 cd godot-remake
-nu -c 'use ~/prj/ai.nu/ai *; ai-code "<task>" --contracts contracts -c godot-developer -d . --allow-run -f [<files>]'
+nu -c 'use ~/prj/ai.nu/ai *; ai-code "<task>" --contracts contracts -c godot-developer -d . --allow-run -f [contracts/CONTEXT.md <files>]'
 ```
 
 - Steps (`-s [...]`), smallest real version first, one piece per step; names, inputs and outputs stated; an example
@@ -39,6 +39,13 @@ nu -c 'use ~/prj/ai.nu/ai *; ai-code "<task>" --contracts contracts -c godot-dev
    A proposal that compiles can still be wrong; read the numbers in rules changes.
 4. Commit under the repo's rules, saying the code was proposed by the local model and reviewed.
 5. A mistake it makes twice becomes a rule in the contract's Lessons (raise `version`).
+
+## The coach's hat (the user, 2026-12-18)
+
+I am the coach, never a player. Everything that is GDScript or a doc about it (README, comments, a one-line edit) goes
+through the model: brief it, even for small changes. My own hands are for checking, applying a reviewed proposal,
+committing, and the glue: distilling decisions and context into `godot-remake/contracts/CONTEXT.md` and the brief
+(small windows: keep it short, one fact that fixes the current failure), then a fix-up brief when it keeps failing.
 
 ## Scope guard
 

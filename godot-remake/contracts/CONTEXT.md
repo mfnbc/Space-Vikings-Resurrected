@@ -1,0 +1,31 @@
+# What the coder needs to know about this game (kept short on purpose; the coach keeps it current)
+
+Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a digest of decisions, not the design notes.
+
+## The game
+- A raider ship takes one planet at a time. A pass at the planet is a choice among CARDS the navigator computes
+  (scripts/rules/approach_rules.gd `cards`); the player picks, then watches. Decisions are named choices with a few
+  readouts; the physics stays under the hood. Only what feeds energy and the fight/economic decisions is modelled.
+- Energy is propellant: one point = one unit of propellant mass; `orbit_rules.energy_cost(dv, energy)`. A full tank is 62.
+- Units are scale-free (orbit_rules.gd header): length in planet radii, speed in the surface circular speed v0,
+  acceleration in surface gravity. Do not put kilometres or seconds in rules.
+- One gravity well (the planet) is the only frame. The ship arrives from hyperspace at the edge of flat space.
+- The planet answers a pass: INVITE (to stay), TRIBUTE (pay to see the ship go), or SHUT (doors closed).
+- Rules are deterministic: no randomness of their own; a seed or a Callable comes in. Any copy can replay a result.
+
+## Decided, so do not reopen
+- No manual flight controls in anything new: no joystick or mouse flying. Choices are menus and keys; fights and
+  landings are watched, automated.
+- The console is a text interface (NetHack/vi): arrows highlight, Enter selects, each item has a mnemonic letter,
+  Escape goes one menu back. Arrow keys are assumed present; vi keys are a nicety, not required.
+- Y (or H) asks the destination then jumps; N is nav data.
+- Backstory is not a feature: do not build the reasons the world is as it is.
+
+## Not built yet (do not build unless the brief says so)
+- Lagrange-point start and a table of places with reach/upkeep/leave energy; the friendly occupation; names.
+
+## Where things are
+- Rules: scripts/rules/*_rules.gd (static funcs). Their checks: tests/check_*_rules.gd (+ .tscn).
+- Screens and programs: scripts/flight/*.gd. Drivers (play a screen with keys): tests/drive_*.gd (+ .tscn).
+- Console programs are coroutines: `await console.menu(title, items, said)`, `ask_yes_no`, `ask_number`, `say`.
+- State shared across screens: autoload/game_state.gd (`GameState`).
