@@ -209,8 +209,10 @@ func _brackets(area: Rect2) -> void:
 
 ## @witness RADAR 2000-2042
 ## @witness-asm 24576, 37936
-## (CALL 24576 is A2-3D1 drawing the flight's view from straight above, and
-## CALL 37936 the page it draws on: the plan here is what replaces them.)
+## The original's radar was the flight's view from straight above (CALL 24576);
+## this is the orbital map in its place: the near region around the planet,
+## one linear scale, to size (markers come from scripts/rules/map_rules.gd),
+## the defender an icon of fixed pixel size.
 func _orbital_map(map: Rect2, flicker: float) -> void:
 	_scope_frame(map, flicker)
 	var centre := map.get_center()
