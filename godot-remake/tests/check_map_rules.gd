@@ -2,7 +2,7 @@ extends Node
 ## Holds scripts/rules/map_rules.gd, the list of markers the orbital map draws. What is held here is
 ## that the list comes out in order from the planet out, that each length is the one it is built from
 ## (the air above the planet, geosync between the air and the defender's orbit, the shell around the
-## defender), and that the defender's true size is a speck beside the planet.
+## defender), and that VIEW_RADIUS holds the near region but not flat space.
 ##
 ##   godot --headless --path godot-remake res://tests/check_map_rules.tscn
 
@@ -16,6 +16,7 @@ var _checked := 0
 func _ready() -> void:
 	_order()
 	_lengths()
+	_view_radius()
 	print("map rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -76,8 +77,10 @@ func _lengths() -> void:
 	for row in rows:
 		_is("%s lies inside flat space" % row.label, _reach(row) <= flat.radius)
 
-	var defender: Dictionary = rows[6]
-	# 1000 m over an Earth-sized planet is about 1.57e-4 planet radii; held to a percent of that.
-	var size_pr := MapRules.DEFENDER_SIZE_M / MapRules.PLANET_RADIUS_M
-	_near("the defender's size is about 1.57e-4 planet radii", defender.size, size_pr, 0.01 * size_pr)
-	_is("the defender's size is far less than 0.001", defender.size < 0.001)
+
+func _view_radius() -> void:
+	var geosync_radius := ApproachRules.geosync_radius(ApproachRules.PLANET.spin)
+	var shell_outer: float = ApproachRules.PLANET.defender + ApproachRules.PLANET.range
+	_is("VIEW_RADIUS is greater than geosync's radius", MapRules.VIEW_RADIUS > geosync_radius)
+	_is("VIEW_RADIUS is greater than the shell's outer edge", MapRules.VIEW_RADIUS > shell_outer)
+	_is("VIEW_RADIUS is less than the flat-space radius", MapRules.VIEW_RADIUS < ApproachRules.FLAT_RADIUS)

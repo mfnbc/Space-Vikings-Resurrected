@@ -18,6 +18,7 @@ const CombatRules = preload("res://scripts/rules/combat_rules.gd")
 const DisplayList = preload("res://scripts/world/display_list.gd")
 const BlockFont = preload("res://scripts/flight/block_font.gd")
 const ApproachRules = preload("res://scripts/rules/approach_rules.gd")
+const MapRules = preload("res://scripts/rules/map_rules.gd")
 
 signal closed(to_console: bool)
 
@@ -128,7 +129,7 @@ func _draw() -> void:
 	if not identify:
 		map.position.x = area.get_center().x - side / 2.0
 	if approach.is_empty():
-		_plan(map, flicker)
+		_orbital_map(map, flicker)
 	else:
 		_approach_plan(map, flicker)
 	if identify:
@@ -210,41 +211,38 @@ func _brackets(area: Rect2) -> void:
 ## @witness-asm 24576, 37936
 ## (CALL 24576 is A2-3D1 drawing the flight's view from straight above, and
 ## CALL 37936 the page it draws on: the plan here is what replaces them.)
-func _plan(map: Rect2, flicker: float) -> void:
-	var at := func(world: Vector3) -> Vector2:
-		return Vector2(map.position.x + (world.x + WORLD) / (2.0 * WORLD) * map.size.x,
-				map.end.y - (world.z + WORLD) / (2.0 * WORLD) * map.size.y)
+func _orbital_map(map: Rect2, flicker: float) -> void:
 	_scope_frame(map, flicker)
-	var centre: Vector2 = at.call(Vector3.ZERO)
-	for ring in [0.25, 0.5, 0.75]: # range rings round the planet
-		draw_arc(centre, ring * map.size.x * 0.5, 0.0, TAU, 64, Color(PHOSPHOR, 0.12), 1.0, true)
-	# the sweep: a line turning round the planet and its fading trail
-	for trail in 7:
-		var angle := _turn * 1.3 - trail * 0.07
-		var alpha := 0.5 * (1.0 - trail / 7.0)
-		draw_line(centre, centre + Vector2(sin(angle), -cos(angle)) * map.size.x * 0.5, Color(PHOSPHOR, alpha * 0.4), 1.0, true)
-	# where the defender fires from
-	var near: Vector2 = at.call(Vector3(CombatRules.FIRING_X.x, 0, CombatRules.FIRING_Z.y))
-	var far: Vector2 = at.call(Vector3(CombatRules.FIRING_X.y, 0, CombatRules.FIRING_Z.x))
-	_dashed_box(Rect2(near, far - near), _tint(Color(AMBER, 0.55), flicker))
-	# the planet: a wire sphere seen from above
-	draw_arc(centre, 9.0, 0.0, TAU, 32, _tint(CYAN, flicker), 1.6, true)
-	draw_arc(centre, 9.0, 0.0, TAU, 32, Color(CYAN, 0.16), 6.0, true)
-	_vline(centre + Vector2(-9, 0), centre + Vector2(9, 0), CYAN, 1.0)
-	_vline(centre + Vector2(0, -9), centre + Vector2(0, 9), CYAN, 1.0)
-	if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
-		var spot: Vector2 = at.call(CombatRules.DEFENDER)
-		_wire_icon(spot, RadarRules.ship_id_program(GameState.orbital_defender_tier), 30.0, _tint(AMBER, flicker))
-	# the ship: an arrow with a notch, in the manner of the old games, along its heading
-	var ship: Vector2 = at.call(Vector3(GameState.ship_x, 0, GameState.ship_z))
-	var h := GameState.ship_heading * TAU / 256.0
-	var ahead := Vector2(sin(h), -cos(h))
-	var side := Vector2(-ahead.y, ahead.x)
-	var arrow := PackedVector2Array([
-		ship + ahead * 13.0, ship - ahead * 9.0 + side * 8.0, ship - ahead * 5.0, ship - ahead * 9.0 - side * 8.0,
-	])
-	_vpoly(arrow, _tint(PHOSPHOR, flicker), true, 1.8)
-	_vline(ship + ahead * 15.0, ship + ahead * 60.0, Color(PHOSPHOR, 0.35), 1.0)
+	var centre := map.get_center()
+	var unit := map.size.x * 0.5 / MapRules.VIEW_RADIUS
+	for marker in MapRules.markers():
+		match marker.kind:
+			"planet":
+				var r: float = unit * marker.radius
+				draw_arc(centre, r, 0.0, TAU, 96, _tint(CYAN, flicker), 1.6, true)
+				draw_arc(centre, r, 0.0, TAU, 96, Color(CYAN, 0.16), 6.0, true)
+				_vline(centre + Vector2(-r, 0), centre + Vector2(r, 0), CYAN, 1.0)
+				_vline(centre + Vector2(0, -r), centre + Vector2(0, r), CYAN, 1.0)
+			"air":
+				draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, Color(CYAN, 0.2), 1.0, true)
+			"orbit":
+				if marker.label == "GEOSYNC":
+					draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, _tint(Color(PHOSPHOR, 0.5), flicker), 1.2, true)
+					BlockFont.draw(self, "GEOSYNC", centre + Vector2(-35.0, -unit * marker.radius - 14.0), 1.0, Color(PHOSPHOR, 0.6))
+				elif marker.label == "DEFENDER":
+					if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
+						draw_arc(centre, unit * marker.radius, 0.0, TAU, 96, _tint(Color(AMBER, 0.45), flicker), 1.0, true)
+			"shell":
+				if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
+					draw_arc(centre, unit * marker.inner, 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
+					draw_arc(centre, unit * marker.outer, 0.0, TAU, 96, Color(AMBER, 0.16), 1.0, true)
+			"flat":
+				pass # outside the view
+			"defender":
+				if GameState.orbital_defender_tier != 0 and not GameState.gf_planet_surrendered:
+					var angle: float = marker.angle
+					var spot: Vector2 = centre + Vector2(cos(angle), -sin(angle)) * unit * marker.radius
+					_wire_icon(spot, RadarRules.ship_id_program(GameState.orbital_defender_tier), 30.0, _tint(AMBER, flicker))
 
 
 ## The scope's frame and the ticks along its edges.

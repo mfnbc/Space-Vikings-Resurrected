@@ -45,7 +45,7 @@ nu -c 'use ~/prj/ai.nu/ai *; ai-code "<task>" --contracts contracts -c godot-dev
 I am the coach, never a player. Everything that is GDScript or a doc about it (README, comments, a one-line edit) goes
 through the model: brief it, even for small changes. My own hands are for checking, applying a reviewed proposal,
 committing, and the glue: distilling decisions and context into `godot-remake/contracts/CONTEXT.md` and the brief
-(small windows: keep it short, one fact that fixes the current failure), then a fix-up brief when it keeps failing.
+(any script too, a screenshot driver or a throwaway check: brief it; when lan-small is busy use `--purpose batch` or wait) (small windows: keep it short, one fact that fixes the current failure), then a fix-up brief when it keeps failing.
 
 ## Scope guard
 
