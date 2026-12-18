@@ -30,6 +30,8 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
   landing, which is the one-way door (at the 1 g cap take-off needs the daring option). Parking itself is almost free;
   the energy sinks are the arrival brake, take-off, and tribute.
 - The tender meets the ship in flat space at the arrival point, not at L2.
+- Two kinds of rung: PASSES (hyperbolic fly-bys: a card, an aim trim, a short window, never held) and STOPS (captured
+  and held: L2, geosync, low orbit: the places table). A fly-by is the least committed move.
 
 ## Not built yet (do not build unless the brief says so)
 - Lagrange-point start and a table of places with reach/upkeep/leave energy; the friendly occupation; names.
