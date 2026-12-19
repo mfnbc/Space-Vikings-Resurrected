@@ -9,6 +9,8 @@ const SimRules = preload("res://scripts/rules/sim_rules.gd")
 
 ## Games per pairing, rounds per game, and the seed of the first game.
 const GAMES := 200
+## Games per pairing where the planet answers by payoff, which is far dearer to play.
+const CALC_GAMES := 50
 const ROUNDS := 40
 
 
@@ -35,7 +37,8 @@ func _main_line(raider_name: String, planet_name: String) -> void:
 	var damage := 0.0
 	var survived := 0
 	var granted := 0
-	for g in GAMES:
+	var games := CALC_GAMES if planet_name == "calculator" else GAMES
+	for g in games:
 		var end: Dictionary = _game(g, raider_name, planet_name, 8)
 		credits += end.credits
 		stake += end.stake
@@ -44,8 +47,8 @@ func _main_line(raider_name: String, planet_name: String) -> void:
 		survived += 1 if end.survived else 0
 		granted += 1 if end.granted else 0
 	print("%-13s  %-13s  %8.1f  %7.3f  %9.1f  %7.3f  %8.3f  %8.3f" % [
-		raider_name, planet_name, credits / GAMES, stake / GAMES, treasury / GAMES,
-		damage / GAMES, float(survived) / GAMES, float(granted) / GAMES])
+		raider_name, planet_name, credits / games, stake / games, treasury / games,
+		damage / games, float(survived) / games, float(granted) / games])
 
 
 ## One row of the second table: how often the calculator planet gave each answer to a raiding raider,
@@ -58,7 +61,7 @@ func _calc_line(cities: int, raider_name: String) -> void:
 	var credits := 0.0
 	var stake := 0.0
 	var survived := 0
-	for g in GAMES:
+	for g in CALC_GAMES:
 		var end: Dictionary = _game(g, raider_name, "calculator", cities)
 		resist += end.resist
 		tribute += end.tribute
@@ -71,7 +74,7 @@ func _calc_line(cities: int, raider_name: String) -> void:
 	var t := float(tribute) / raids if raids > 0 else 0.0
 	var gr := float(grant) / raids if raids > 0 else 0.0
 	print("%6d  %-13s  %7.3f  %7.3f  %7.3f  %9.1f  %7.3f  %8.3f" % [
-		cities, raider_name, r, t, gr, credits / GAMES, stake / GAMES, float(survived) / GAMES])
+		cities, raider_name, r, t, gr, credits / CALC_GAMES, stake / CALC_GAMES, float(survived) / CALC_GAMES])
 
 
 ## One game: the two policies choose each round's action and answer, the world plays it, and the game

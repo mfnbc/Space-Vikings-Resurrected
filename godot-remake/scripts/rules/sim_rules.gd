@@ -128,14 +128,17 @@ static func _rollout(planet: Dictionary, raider: Dictionary, raider_policy: Dict
 		- CITY_VALUE * float(future_planet.damage)
 
 
-## One round of the world, in this order: the year's income and the raider's dividend, the action the
+## One round of the world, in this order: the year's income and the raider's dividend (paid out of the
+## treasury, so a grant moves wealth rather than making it), the action the
 ## raider took ("PROSPECT", or "RAID" with the answer "RESIST", "TRIBUTE" or "GRANT"), then wear.
 ## `planet` and `raider` are changed in place; what came of the round is returned as events.
 static func play_round(planet: Dictionary, raider: Dictionary, action: String, answer: String, rng: RandomNumberGenerator) -> Dictionary:
 	var bad_year: bool = rng.randf() < BAD_YEAR_CHANCE
 	var earned := income(planet, bad_year)
 	planet.treasury += earned - UPKEEP
-	raider.credits += planet.stake * earned
+	var dividend: float = planet.stake * earned
+	planet.treasury -= dividend
+	raider.credits += dividend
 
 	var outcome := "prospect"
 	if action == "RAID":
@@ -145,8 +148,9 @@ static func play_round(planet: Dictionary, raider: Dictionary, action: String, a
 	return {"bad_year": bad_year, "income": earned, "outcome": outcome}
 
 
-## A raid the planet answers in its own way. Only a resisted raid costs troops; a win damages the
-## cities and takes loot out of the treasury.
+## A raid the planet answers in its own way. Only a fight costs troops; a win damages the
+## cities and takes loot out of the treasury. A tribute the treasury cannot pay is refused, so it is
+## fought rather than paid: there is no unpaid-tribute outcome.
 static func _raid(planet: Dictionary, raider: Dictionary, answer: String, earned: float, rng: RandomNumberGenerator) -> String:
 	match answer:
 		"TRIBUTE":
@@ -154,7 +158,6 @@ static func _raid(planet: Dictionary, raider: Dictionary, answer: String, earned
 				planet.treasury -= TRIBUTE_ASK
 				raider.credits += TRIBUTE_ASK
 				return "tribute"
-			return "tribute_unpaid"
 		"GRANT":
 			planet.stake = minf(planet.stake + GRANT_STEP, GRANT_CAP)
 			return "grant"

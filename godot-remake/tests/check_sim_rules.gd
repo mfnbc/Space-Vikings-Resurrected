@@ -2,8 +2,9 @@ extends Node
 ## Holds scripts/rules/sim_rules.gd, the toy economy of one planet and one raider played in rounds. The
 ## numbers are first guesses to be tuned by play; what is held here is that income comes from cities
 ## less damage and a bad year, that prospecting leaves the world alone but for the round's income,
-## that a tribute moves exactly TRIBUTE_ASK or nothing when the treasury cannot pay it, that a grant
-## raises the stake and stops at GRANT_CAP, that a full stake relieves all wear, that a fixed seed
+## that a tribute moves exactly TRIBUTE_ASK, or is refused and fought when the treasury cannot pay it,
+## that a grant raises the stake and stops at GRANT_CAP, that a dividend moves wealth out of the
+## treasury rather than making it, that a full stake relieves all wear, that a fixed seed
 ## plays the same rounds twice, and that the planet decides by payoff: one of the three answers, the
 ## same answer every time for the same world, and resistance against a raider it can outlast.
 ##
@@ -19,6 +20,7 @@ func _ready() -> void:
 	_prospect()
 	_tribute()
 	_grant()
+	_dividend()
 	_resist()
 	_wear()
 	_replay()
@@ -91,9 +93,8 @@ func _tribute() -> void:
 	poor.treasury = 0.0
 	var poor_raider := SimRules.new_raider()
 	events = SimRules.play_round(poor, poor_raider, "RAID", "TRIBUTE", _rng(4))
-	_is("an unpaid tribute says so", events.outcome == "tribute_unpaid")
-	_near("an unpaid tribute moves nothing from the treasury", poor.treasury, 0.0 + events.income - SimRules.UPKEEP)
-	_near("an unpaid tribute pays the raider nothing", poor_raider.credits, 0.0)
+	_is("a refused tribute is fought, not paid", events.outcome == "raid_won" or events.outcome == "raid_lost")
+	_near("a refused tribute costs RAID_LOSS troops", float(poor_raider.troops), 1000.0 - SimRules.RAID_LOSS)
 
 
 func _grant() -> void:
@@ -107,6 +108,17 @@ func _grant() -> void:
 	var one := SimRules.new_planet()
 	SimRules.play_round(one, SimRules.new_raider(), "RAID", "GRANT", _rng())
 	_near("one grant gives GRANT_STEP of land", one.stake, SimRules.GRANT_STEP)
+
+
+## A dividend is paid out of the planet: what the raider gains, the treasury loses. The round's own
+## income and upkeep are left to one side, so only the transfer is measured.
+func _dividend() -> void:
+	var planet := SimRules.new_planet()
+	planet.stake = 0.5
+	var raider := SimRules.new_raider()
+	var events: Dictionary = SimRules.play_round(planet, raider, "PROSPECT", "", _rng())
+	var transfer: float = planet.treasury + raider.credits - (100.0 + events.income - SimRules.UPKEEP)
+	_near("a dividend moves the same amount out of the treasury as into the raider", transfer, 0.0)
 
 
 ## A resisted raid costs the raider RAID_LOSS troops, win or lose.
