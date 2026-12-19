@@ -9,6 +9,10 @@ const ApproachRules = preload("res://scripts/rules/approach_rules.gd")
 const PLACES := {
 	"L1": {"name": "L1 SADDLE", "upkeep_dv": 0.004, "leave_dv": 0.05},
 	"L2": {"name": "L2 SADDLE", "upkeep_dv": 0.004, "leave_dv": 0.05},
+	# A circular orbit holds itself, and the air's drag at low orbit is left out for now.
+	"GEOSYNC": {"name": "GEOSYNC", "upkeep_dv": 0.0, "leave_dv": 0.0},
+	"LOW": {"name": "LOW ORBIT", "upkeep_dv": 0.0, "leave_dv": 0.0},
+	"FLAT": {"name": "FLAT SPACE", "upkeep_dv": 0.0, "leave_dv": 0.0},
 }
 
 
