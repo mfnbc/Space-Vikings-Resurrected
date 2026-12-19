@@ -43,6 +43,7 @@ const VectorGlobe = preload("res://scripts/flight/vector_globe.gd")
 const GroundForcesProgram = preload("res://scripts/flight/ground_forces_program.gd")
 const CommandConsoleProgram = preload("res://scripts/flight/command_console_program.gd")
 const ApproachProgram = preload("res://scripts/flight/approach_program.gd")
+const NavigatorProgram = preload("res://scripts/flight/navigator_program.gd")
 const EndProgram = preload("res://scripts/flight/end_program.gd")
 const RadarRules = preload("res://scripts/rules/radar_rules.gd")
 const ComRules = preload("res://scripts/rules/com_rules.gd")
@@ -275,6 +276,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_chart.open()
 		KEY_Y, KEY_H: # hYperspace (H as the original had it): where to, then the jump
 			_hyperspace_key.call_deferred()
+		KEY_O:
+			_orbital_moves_key.call_deferred()
 
 
 ## 0 for neither key, `hard` for the first, the other way for the second.
@@ -307,6 +310,16 @@ func _hyperspace_key() -> void:
 	_computer_running = false
 	if go:
 		_hyperdrive()
+
+
+## The orbital moves key (O): the navigator's menu of places to move to from where the ship is parked.
+func _orbital_moves_key() -> void:
+	if _console.active() or _radar.visible or _chart.visible or _dead or _jumping:
+		return
+	_computer_running = true
+	await NavigatorProgram.new().run(_console, _radar)
+	_computer_running = false
+	_rules.store_state()
 
 
 ## The command console, on the display: its menus, and on from them to the

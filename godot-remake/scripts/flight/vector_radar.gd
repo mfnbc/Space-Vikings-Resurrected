@@ -437,7 +437,7 @@ func _transfer_path(map: Rect2, flicker: float) -> void:
 	for i in range(track.size() - 1):
 		if i % 2 == 0:
 			draw_line(_on_map(track[i], centre, half, angle), _on_map(track[i + 1], centre, half, angle),
-					Color(PHOSPHOR, 0.4), 1.0, true)
+					Color(PHOSPHOR, 0.6), 1.5, true)
 	# the part already flown, solid amber
 	var trail := PackedVector2Array()
 	for k in range(31):

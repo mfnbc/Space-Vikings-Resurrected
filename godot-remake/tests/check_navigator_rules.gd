@@ -96,6 +96,24 @@ func _moves() -> void:
 	_is("a dear move is not affordable", not poor.affordable)
 	_near("a dear move leaves nothing", poor.left, 0.0)
 
+	# The moves are listed the way they go: up first, then down, cheapest within each group.
+	var geo_moves := NavigatorRules.moves("GEOSYNC", ApproachRules.ENERGY_FULL)
+	_is("from GEOSYNC the first move is UP TO FLAT SPACE", geo_moves[0].name == "UP TO FLAT SPACE")
+	_is("from GEOSYNC the last move is DOWN TO LOW ORBIT", geo_moves[-1].name == "DOWN TO LOW ORBIT")
+
+	var low_moves := NavigatorRules.moves("LOW", ApproachRules.ENERGY_FULL)
+	_is("from LOW the first move is UP TO FLAT SPACE", low_moves[0].name == "UP TO FLAT SPACE")
+
+	var l2_moves := NavigatorRules.moves("L2", ApproachRules.ENERGY_FULL)
+	var all_down := true
+	for row in l2_moves:
+		if not String(row.name).begins_with("DOWN TO"):
+			all_down = false
+	_is("from L2 every move goes down", all_down)
+
+	var flat_moves := NavigatorRules.moves("FLAT", ApproachRules.ENERGY_FULL)
+	_is("from FLAT the first move is DOWN TO GEOSYNC", flat_moves[0].name == "DOWN TO GEOSYNC")
+
 
 func _hold() -> void:
 	# L2 costs upkeep_dv per day (0.004), so ten days is 0.04 of delta-v, and the energy for it is what

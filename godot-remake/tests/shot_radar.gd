@@ -38,10 +38,10 @@ func _initialize() -> void:
 	image.save_png(path)
 	print("saved %s" % path)
 
-	# second picture with a transfer from L2 to low orbit, if a second argument is given
+	# second picture with a transfer from L2 down to low orbit, if a second argument is given
 	if args.size() > 1:
 		var transfer_path := args[1]
-		radar.show_transfer(235.0, 6.62, MapRules.SUN_ANGLE + PI - PI)
+		radar.show_transfer(235.0, 6.62, MapRules.SUN_ANGLE)
 		radar.pick_transfer(0.5)
 		await create_timer(1.0).timeout
 		var image2 := root.get_viewport().get_texture().get_image()

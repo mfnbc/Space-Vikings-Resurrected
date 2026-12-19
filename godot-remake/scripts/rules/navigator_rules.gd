@@ -16,6 +16,9 @@ const RADII := {"L2": 235.0, "LOW": 1.1, "FLAT": 25.0}
 ## What each place is called on the console.
 const NAMES := {"L2": "L2 SADDLE", "GEOSYNC": "GEOSYNC", "LOW": "LOW ORBIT", "FLAT": "FLAT SPACE"}
 
+## Stardate units per day of in-game time (one stardate unit = one day).
+const STARDATE_PER_DAY := 1.0
+
 
 ## The radius of a place, in planet radii.
 static func radius(place: String) -> float:
@@ -108,11 +111,12 @@ static func moves(place: String, energy: float) -> Array:
 		if to == place or (place == "L2" and to == "FLAT") or (place == "FLAT" and to == "L2"):
 			continue
 		rows.append(_move(place, to, energy))
-	var up := func(a: Dictionary, b: Dictionary) -> bool: return a.dv < b.dv
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if (radius(b.to) > radius(place)) != (radius(a.to) > radius(place)):
-			return radius(b.to) > radius(place)
-		return up.call(a, b)
+		var a_up: bool = radius(a.to) > radius(place)
+		var b_up: bool = radius(b.to) > radius(place)
+		if a_up != b_up:
+			return a_up # the moves that go up come first
+		return a.dv < b.dv
 	)
 	return rows
 
