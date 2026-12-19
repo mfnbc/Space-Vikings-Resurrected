@@ -18,6 +18,7 @@ func _ready() -> void:
 	_travel()
 	_light()
 	_windows()
+	_kinds()
 	print("surprise rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -54,8 +55,8 @@ func _light() -> void:
 
 ## The two clocks on every target and the window between them.
 func _windows() -> void:
-	var windows := {"CORE": -19.61, "MOON": 10.89, "YARD": 24.78, "BELT": 288.9, "OUTER": 531.1}
-	var tolerances := {"CORE": 0.3, "MOON": 0.3, "YARD": 0.4, "BELT": 4.0, "OUTER": 8.0}
+	var windows := {"CORE": -19.61, "OUTLIER": 111.9, "MOON": 10.89, "YARD": 24.78, "BELT": 288.9, "OUTER": 531.1}
+	var tolerances := {"CORE": 0.3, "OUTLIER": 1.5, "MOON": 0.3, "YARD": 0.4, "BELT": 4.0, "OUTER": 8.0}
 	for key in SurpriseRules.TARGETS.keys():
 		var target: Dictionary = SurpriseRules.TARGETS[key]
 		_near("%s window" % key, SurpriseRules.window_hours(target), windows[key], tolerances[key])
@@ -76,3 +77,46 @@ func _windows() -> void:
 	_is("a hotter drive shortens the moon window", \
 		SurpriseRules.window_hours(SurpriseRules.TARGETS.MOON, 1.0) < \
 		SurpriseRules.window_hours(SurpriseRules.TARGETS.MOON))
+
+
+## The new keys: kind, prize, jump_h, rotation_h, force; and the two new functions is_settlement and crew_factor.
+func _kinds() -> void:
+	var outlier: Dictionary = SurpriseRules.TARGETS.OUTLIER
+
+	# OUTLIER window and raidable.
+	_near("OUTLIER window", SurpriseRules.window_hours(outlier), 111.9, 1.5)
+	_is("OUTLIER is raidable", SurpriseRules.raidable(outlier))
+
+	# response_hours for OUTLIER includes jump_h.
+	_near("OUTLIER response_hours", SurpriseRules.response_hours(outlier), 132.0, 0.1)
+
+	# is_settlement.
+	_is("CORE is_settlement", SurpriseRules.is_settlement(SurpriseRules.TARGETS.CORE))
+	_is("OUTLIER is_settlement", SurpriseRules.is_settlement(outlier))
+	_is("MOON is not settlement", not SurpriseRules.is_settlement(SurpriseRules.TARGETS.MOON))
+
+	# Every row has all five new keys.
+	for key in SurpriseRules.TARGETS.keys():
+		var target: Dictionary = SurpriseRules.TARGETS[key]
+		_is("%s has kind" % key, target.has("kind"))
+		_is("%s has prize" % key, target.has("prize"))
+		_is("%s has jump_h" % key, target.has("jump_h"))
+		_is("%s has rotation_h" % key, target.has("rotation_h"))
+		_is("%s has force" % key, target.has("force"))
+
+	# Prize contents.
+	var core_prize: Array = SurpriseRules.TARGETS.CORE.prize
+	_is("CORE prize is a settlement prize with LAND", "LAND" in core_prize)
+	var belt_prize: Array = SurpriseRules.TARGETS.BELT.prize
+	_is("BELT prize has FUEL", "FUEL" in belt_prize)
+	_is("BELT prize does not have LAND", not ("LAND" in belt_prize))
+
+	# crew_factor on MOON (rotation_h 720.0).
+	var moon: Dictionary = SurpriseRules.TARGETS.MOON
+	_near("crew_factor(MOON, 0.0)", SurpriseRules.crew_factor(moon, 0.0), 2.0, 1e-9)
+	_near("crew_factor(MOON, 360.0)", SurpriseRules.crew_factor(moon, 360.0), 1.0, 1e-9)
+	_near("crew_factor(MOON, 700.0)", SurpriseRules.crew_factor(moon, 700.0), 0.5, 1e-9)
+	_near("crew_factor(MOON, 720.0)", SurpriseRules.crew_factor(moon, 720.0), 2.0, 1e-9)
+
+	# crew_factor on CORE (rotation_h 0.0).
+	_near("crew_factor(CORE, 100.0)", SurpriseRules.crew_factor(SurpriseRules.TARGETS.CORE, 100.0), 1.0, 1e-9)

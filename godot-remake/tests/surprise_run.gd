@@ -17,13 +17,13 @@ func _ready() -> void:
 	for accel_g in DRIVES:
 		var g: float = NavigatorRules.accel() if accel_g < 0.0 else accel_g
 		print("drive %.2f g" % g)
-		print("%-8s %-12s %-12s %-10s %-8s" % [
-			"target", "response h", "on target h", "window h", "raidable",
+		print("%-8s %-9s %-12s %-12s %-10s %-8s" % [
+			"target", "kind", "response h", "on target h", "window h", "raidable",
 		])
 		for key in SurpriseRules.TARGETS.keys():
 			var target: Dictionary = SurpriseRules.TARGETS[key]
-			print("%-8s %-12.1f %-12.1f %-10.1f %-8s" % [
-				key,
+			print("%-8s %-9s %-12.1f %-12.1f %-10.1f %-8s" % [
+				key, target.kind.substr(0, 6),
 				SurpriseRules.response_hours(target, accel_g),
 				SurpriseRules.on_target_hours(target, accel_g),
 				SurpriseRules.window_hours(target, accel_g),
