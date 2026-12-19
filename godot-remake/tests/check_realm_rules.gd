@@ -15,8 +15,9 @@ extends Node
 ## less often than an aloft one over the same seeds, while each policy commits to a figure between 0 and 1.
 ## It also holds the reading of that signal: the belief over the three honest types adds to 1 and puts most
 ## weight on the loyal for a band that landed all of its force and on the ambitious for one that landed
-## nothing, and the answer by payoff is one of the three, the same twice over, and leaves realm and band as
-## they were.
+## nothing, that a government told fakers are common splits the loyal weight between them and still adds to
+## 1 while one told none reads no "faker" in, and that the answer by payoff is one of the three, the same
+## twice over, and leaves realm and band as they were.
 ##
 ##   godot --headless --path . res://tests/check_realm_rules.tscn
 
@@ -412,6 +413,19 @@ func _belief() -> void:
 	_is("a band that landed all of its force is taken for loyal", float(landed_beliefs["loyal"]) > float(landed_beliefs["ambitious"]))
 	var aloft_beliefs: Dictionary = RealmRules.belief(aloft)
 	_is("a band that landed nothing is taken for ambitious", float(aloft_beliefs["ambitious"]) > float(aloft_beliefs["loyal"]))
+
+	# Fakers are common: the government takes a share of the loyal weight for them, so it reads the same
+	# landing as less surely loyal. The two shares come out in the ratio asked for -- half and half at 0.5,
+	# since the loyal likelihood is the biggest of the three at this level.
+	var faker_share := 0.5
+	var wary_beliefs: Dictionary = RealmRules.belief(landed, faker_share)
+	_near("half the fakers leaves the loyal weight halved", float(wary_beliefs["loyal"]), float(landed_beliefs["loyal"]) * (1.0 - faker_share))
+	_near("the rest of the loyal weight is read as faker", float(wary_beliefs["faker"]), float(landed_beliefs["loyal"]) * faker_share)
+	var wary_total := 0.0
+	for type in wary_beliefs:
+		wary_total += float(wary_beliefs[type])
+	_near("the belief with fakers still adds to 1", wary_total, 1.0)
+	_is("a government that knows no fakers reads none into it", not RealmRules.belief(landed).has("faker"))
 
 
 ## The answer by payoff: one of the three answers, the same twice over, and neither the realm nor the band

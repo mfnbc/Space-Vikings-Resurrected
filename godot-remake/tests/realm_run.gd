@@ -5,7 +5,9 @@ extends Node
 ## numbers do when bots play them. Each round the band chooses its action and the realm its answer, then
 ## the round is played; a game ends early once the band rules the realm. The band of a pairing starts as
 ## `band_for` its policy makes it, so it has already landed what that policy commits to before anything is
-## granted. A second table sweeps the calculator's fear of being ruled over FEAR_VALUES.
+## granted. A second table sweeps the calculator's fear of being ruled over FEAR_VALUES. A third plays
+## careers -- CAREER_BANDS bands in turn, some fakers -- against a calculator that either ignores or learns
+## from the bands that ruled it.
 ##
 ##   godot --headless --path . res://tests/realm_run.tscn
 
@@ -24,6 +26,15 @@ const TABLE := ["resister", "payer", "granter", "calculator"]
 ## Fear values for the second table: how much a calculator government fears being ruled.
 const FEAR_VALUES := [0.25, 0.5, 1.0, 2.0]
 
+## The third table: careers of bands, some of them fakers. CAREER_BANDS bands in turn against a fresh realm
+## each, CAREERS careers per (faker share, learning) pair; FAKER_SHARE_CAP is the most a learning government
+## will believe about itself, and CAREER_FEAR is the fear its payoff answers at.
+const CAREER_BANDS := 10
+const CAREERS := 10
+const FAKER_SHARES := [0.0, 0.25, 0.5, 0.75]
+const FAKER_SHARE_CAP := 0.9
+const CAREER_FEAR := 1.0
+
 
 func _ready() -> void:
 	print("%-10s %-11s %6s %7s %7s %6s %7s %8s %8s %9s" % [
@@ -41,7 +52,58 @@ func _ready() -> void:
 	for fear in FEAR_VALUES:
 		for band_name in RealmRules.BAND_POLICIES:
 			print("%-10.2f %-11s%s" % [fear, band_name, _line_calculator(band_name, fear)])
+
+	print("\ncareers: fakers among the bands that land")
+	print("%5s %-5s %6s %6s %7s %8s" % ["q", "learns", "ruled1-5", "ruled6-10", "settled", "output"])
+	for q in FAKER_SHARES:
+		for learns in [false, true]:
+			print(_career_line(q, learns))
 	get_tree().quit(0)
+
+
+## One aligned line of means over CAREERS careers at a faker share `q`, for a calculator that does or does
+## not learn from the bands that ruled it.
+func _career_line(q: float, learns: bool) -> String:
+	var ruled_early := 0
+	var ruled_late := 0
+	var settled := 0
+	var output := 0.0
+	for career_seed in CAREERS:
+		var line := _career(q, learns, career_seed)
+		ruled_early += int(line.ruled_early)
+		ruled_late += int(line.ruled_late)
+		settled += int(line.settled)
+		output += float(line.output)
+	return " %5.2f %-5s %6.3f %6.3f %7.3f %8.3f" % [
+		q, learns, float(ruled_early) / (CAREERS * CAREER_BANDS / 2), float(ruled_late) / (CAREERS * CAREER_BANDS / 2),
+		float(settled) / (CAREERS * CAREER_BANDS), output / (CAREERS * CAREER_BANDS),
+	]
+
+
+## One career's counts: how many of its bands ruled the realm in each half, how many settled, and the mean
+## output it left.
+func _career(q: float, learns: bool, career_seed: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = career_seed
+	var ruled_early := 0
+	var ruled_late := 0
+	var settled := 0
+	var output := 0.0
+	for i in CAREER_BANDS:
+		var policy_name := "faker" if rng.randf() < q else "loyal"
+		var estimate := 0.0
+		if learns:
+			estimate = minf(float(ruled_early + ruled_late) / maxf(1.0, float(settled)), FAKER_SHARE_CAP)
+		var world := _game({}, CAREER_FEAR, RealmRules.BAND_POLICIES[policy_name], career_seed * CAREER_BANDS + i, estimate)
+		if bool(world.realm.ruled_by_band):
+			if i < CAREER_BANDS / 2:
+				ruled_early += 1
+			else:
+				ruled_late += 1
+		if bool(world.band.settled):
+			settled += 1
+		output += float(world.realm.output)
+	return {"ruled_early": ruled_early, "ruled_late": ruled_late, "settled": settled, "output": output}
 
 
 ## One aligned line of means over `games` games of this pairing, for a fixed or calculator government.
@@ -88,8 +150,9 @@ func _stats_line(gov: Dictionary, fear: float, band_name: String, games: int) ->
 ## One game of ROUNDS rounds between the two policies: each round the band chooses its action and the realm
 ## its answer, then the round is played. It stops early once the band rules the realm. The realm answers by
 ## policy (fear < 0), or -- for a calculator government -- by payoff at `fear` while the band is unsettled
-## and holds after that.
-func _game(gov: Dictionary, fear: float, band_policy: Dictionary, game_seed: int) -> Dictionary:
+## and holds after that. `faker_share` is how many fakers the calculator believes are about; it reads the
+## landed force through it.
+func _game(gov: Dictionary, fear: float, band_policy: Dictionary, game_seed: int, faker_share: float = 0.0) -> Dictionary:
 	var world := [RealmRules.new_realm(), RealmRules.band_for(band_policy)]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = game_seed
@@ -97,7 +160,7 @@ func _game(gov: Dictionary, fear: float, band_policy: Dictionary, game_seed: int
 		var action: String = RealmRules.choose_action(band_policy, world[0], world[1])
 		var answer: String
 		if fear >= 0.0 and not bool(world[1].settled):
-			answer = RealmRules.payoff_answer(world[0], world[1], fear)
+			answer = RealmRules.payoff_answer(world[0], world[1], fear, faker_share)
 		elif fear >= 0.0:
 			answer = "HOLD"
 		else:

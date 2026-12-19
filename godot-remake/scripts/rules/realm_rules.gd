@@ -157,14 +157,22 @@ static func level_name(landed: float) -> String:
 
 ## What the government believes about a band once it has read how much force it landed: one weight per
 ## honest type, PRIOR times that type's likelihood of the level seen, scaled so the weights add to 1.
-static func belief(band: Dictionary) -> Dictionary:
+## `faker_share` is how common fakers are among the bands that land like this; over 0.0 it takes that share
+## off the loyal weight and gives it to a "faker" weight -- the same reading as the loyal, but turning like
+## the ambitious once it is strong enough. At 0.0 nothing changes: no "faker" key, the three honest types
+## alone.
+static func belief(band: Dictionary, faker_share: float = 0.0) -> Dictionary:
 	var level := level_name(float(band.landed))
 	var weights := {}
 	var total := 0.0
 	for type in LIKELIHOOD:
 		var weight := PRIOR * float(LIKELIHOOD[type][level])
+		if type == "loyal" and faker_share > 0.0:
+			weights["faker"] = weight * faker_share
+			total += weight * faker_share
+			weight *= 1.0 - faker_share
 		weights[type] = weight
-		total += weight
+		total += float(weights[type])
 	var beliefs := {}
 	for type in weights:
 		beliefs[type] = float(weights[type]) / total
@@ -172,18 +180,19 @@ static func belief(band: Dictionary) -> Dictionary:
 
 
 ## What the realm answers an unsettled band, by payoff: for each answer it rolls out PAYOFF_ROLLOUTS games
-## of PAYOFF_HORIZON rounds against each honest type -- rollout k seeded with k + 1, so the same game is
+## of PAYOFF_HORIZON rounds against each believed type -- rollout k seeded with k + 1, so the same game is
 ## replayed for every answer -- and scores a game by the mean output it leaves the realm, less
 ## RULED_PENALTY if the band rules it. Each answer's score is the types' beliefs times their mean scores;
-## the best wins, and a tie goes to the earlier of RESIST, TRIBUTE, GRANT. Neither `realm` nor `band` is
+## the best wins, and a tie goes to the earlier of RESIST, TRIBUTE, GRANT. `faker_share` is passed on to
+## `belief`, so a government that knows fakers are common weighs them too. Neither `realm` nor `band` is
 ## changed: every rollout plays on its own copy.
-static func payoff_answer(realm: Dictionary, band: Dictionary, fear: float = RULED_PENALTY) -> String:
-	var beliefs := belief(band)
+static func payoff_answer(realm: Dictionary, band: Dictionary, fear: float = RULED_PENALTY, faker_share: float = 0.0) -> String:
+	var beliefs := belief(band, faker_share)
 	var best := ""
 	var best_score := -INF
 	for answer in ["RESIST", "TRIBUTE", "GRANT"]:
 		var score := 0.0
-		for type in LIKELIHOOD:
+		for type in beliefs:
 			score += float(beliefs[type]) * _type_score(realm, band, type, answer, fear)
 		if score > best_score:
 			best = answer
