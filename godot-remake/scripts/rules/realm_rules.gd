@@ -45,17 +45,26 @@ const LOSS_SHARE := 0.3
 const ARREARS_LOYALTY_LOSS := 0.2
 const PAID_LOYALTY_GAIN := 0.1
 
+## How much of a fight force landed within the realm's reach is worth less: it is exposed there. The
+## share of a band's force that has landed (`landed`, 0.0 to 1.0) is what the government can read before
+## it grants anything, so it counts at `force * (1 - EXPOSURE * landed)` in the two win chances only.
+const EXPOSURE := 0.6
+
 ## Output never falls below this, however much threat comes.
 const OUTPUT_FLOOR := 0.1
 
 ## What a band does by policy, as numbers only: it turns while its loyalty is under `turn_below_loyalty`
 ## or its force is over `turn_force_ratio` times the realm's army; a band that sells in arrears sells
 ## rather than serves while the realm owes it. A figure of 1e9 switches that turn off, and 0.0 never
-## turns on loyalty alone (loyalty exactly 0 does not trigger it).
+## turns on loyalty alone (loyalty exactly 0 does not trigger it). `commit` is how much of its force the
+## band lands before it is granted anything: a band that means to serve does not mind the exposure, one
+## that means to turn does -- the faker lands like the loyal and turns only when it is strong enough to
+## make up for what it landed.
 const BAND_POLICIES := {
-	"loyal": {"turn_below_loyalty": 0.0, "turn_force_ratio": 1e9, "sell_in_arrears": false},
-	"mercenary": {"turn_below_loyalty": 0.3, "turn_force_ratio": 1e9, "sell_in_arrears": true},
-	"ambitious": {"turn_below_loyalty": 0.0, "turn_force_ratio": 1.5, "sell_in_arrears": false},
+	"loyal": {"turn_below_loyalty": 0.0, "turn_force_ratio": 1e9, "sell_in_arrears": false, "commit": 1.0},
+	"mercenary": {"turn_below_loyalty": 0.3, "turn_force_ratio": 1e9, "sell_in_arrears": true, "commit": 0.5},
+	"ambitious": {"turn_below_loyalty": 0.0, "turn_force_ratio": 1.5, "sell_in_arrears": false, "commit": 0.0},
+	"faker": {"turn_below_loyalty": 0.0, "turn_force_ratio": 2.0, "sell_in_arrears": false, "commit": 1.0},
 }
 
 ## What the realm answers a band by policy: `first` while the band is unsettled, `settled` once it holds
@@ -67,15 +76,49 @@ const GOV_POLICIES := {
 	"generous": {"first": "GRANT", "settled": "GRANT"},
 }
 
+## What the government believes before it reads anything: each of the three honest types is as likely as
+## the next. The faker is not a type it knows -- it lands like the loyal and turns like the ambitious.
+const PRIOR := 1.0 / 3.0
+
+## How likely each level of landed force is, given a type. A level is where the band's commitment stands:
+## "aloft" (nothing landed), "parked" (some) or "landed" (all of it).
+const LIKELIHOOD := {
+	"loyal": {"aloft": 0.05, "parked": 0.15, "landed": 0.80},
+	"mercenary": {"aloft": 0.15, "parked": 0.70, "landed": 0.15},
+	"ambitious": {"aloft": 0.80, "parked": 0.15, "landed": 0.05},
+}
+
+## What an answer is worth by what it does over the long run: the mean output a rollout leaves the realm,
+## less this much if the band ends up ruling it. The government weighs each honest type by its belief and
+## picks the answer with the most to lose or gain.
+const RULED_PENALTY := 5.0
+const PAYOFF_HORIZON := 20
+const PAYOFF_ROLLOUTS := 6
+
 
 ## A new realm: its planet making output, a little in the treasury, no owners seated yet.
 static func new_realm() -> Dictionary:
 	return {"output": 1.0, "treasury": 0.1, "title": 0.0, "seats": 0, "arrears": 0.0, "ruled_by_band": false}
 
 
-## A new settler band: a force, no land held yet, loyal, and nothing in credits.
-static func new_band() -> Dictionary:
-	return {"force": FORCE_START, "settled": false, "loyalty": 1.0, "credits": 0.0}
+## A new settler band: a force, no land held yet, loyal, and nothing in credits. `landed` is the share of
+## its force (0.0 to 1.0) it puts within the realm's reach before it is granted anything; that force is
+## exposed, so it counts for less in a fight (see `effective_force`).
+static func new_band(landed: float = 0.0) -> Dictionary:
+	return {"force": FORCE_START, "settled": false, "loyalty": 1.0, "credits": 0.0, "landed": landed}
+
+
+## The force a band can bring to a fight: what it has landed is exposed to the realm's reach and counts
+## for less. Only the two win chances read this -- losses, growth and the defence against an outside
+## threat still use the band's whole `force`.
+static func effective_force(band: Dictionary) -> float:
+	return float(band.force) * (1.0 - EXPOSURE * float(band.landed))
+
+
+## The band a policy starts as: it lands the share of its force its policy commits to before it is
+## granted anything.
+static func band_for(policy: Dictionary) -> Dictionary:
+	return new_band(float(policy.commit))
 
 
 ## What a band following `policy` does this round: it raids while it holds no land; once settled it turns
@@ -98,6 +141,82 @@ static func choose_action(policy: Dictionary, realm: Dictionary, band: Dictionar
 ## settled one once the band holds land.
 static func choose_answer(policy: Dictionary, band: Dictionary) -> String:
 	return policy.first if not band.settled else policy.settled
+
+
+## The level of a band's commitment: where its landed share stands among the three the government reads.
+static func level_name(landed: float) -> String:
+	if landed < 0.25:
+		return "aloft"
+	if landed < 0.75:
+		return "parked"
+	return "landed"
+
+
+## What the government believes about a band once it has read how much force it landed: one weight per
+## honest type, PRIOR times that type's likelihood of the level seen, scaled so the weights add to 1.
+static func belief(band: Dictionary) -> Dictionary:
+	var level := level_name(float(band.landed))
+	var weights := {}
+	var total := 0.0
+	for type in LIKELIHOOD:
+		var weight := PRIOR * float(LIKELIHOOD[type][level])
+		weights[type] = weight
+		total += weight
+	var beliefs := {}
+	for type in weights:
+		beliefs[type] = float(weights[type]) / total
+	return beliefs
+
+
+## What the realm answers an unsettled band, by payoff: for each answer it rolls out PAYOFF_ROLLOUTS games
+## of PAYOFF_HORIZON rounds against each honest type -- rollout k seeded with k + 1, so the same game is
+## replayed for every answer -- and scores a game by the mean output it leaves the realm, less
+## RULED_PENALTY if the band rules it. Each answer's score is the types' beliefs times their mean scores;
+## the best wins, and a tie goes to the earlier of RESIST, TRIBUTE, GRANT. Neither `realm` nor `band` is
+## changed: every rollout plays on its own copy.
+static func payoff_answer(realm: Dictionary, band: Dictionary) -> String:
+	var beliefs := belief(band)
+	var best := ""
+	var best_score := -INF
+	for answer in ["RESIST", "TRIBUTE", "GRANT"]:
+		var score := 0.0
+		for type in LIKELIHOOD:
+			score += float(beliefs[type]) * _type_score(realm, band, type, answer)
+		if score > best_score:
+			best = answer
+			best_score = score
+	return best
+
+
+## What one answer is worth against one honest type: the mean of its rollouts' scores.
+static func _type_score(realm: Dictionary, band: Dictionary, type: String, answer: String) -> float:
+	var total := 0.0
+	for k in PAYOFF_ROLLOUTS:
+		total += _rollout(realm, band, type, answer, k + 1)
+	return total / PAYOFF_ROLLOUTS
+
+
+## One game of the payoff: a copy of the realm and the band, played PAYOFF_HORIZON rounds by a band of
+## `type` (with its real landed figure) against an answer that holds once it holds land. Returns the mean
+## output the copies are left with, less RULED_PENALTY if the band rules the realm; it stops early once
+## that happens. The rollout's own rng is seeded with `seed`, so the game replays.
+static func _rollout(realm: Dictionary, band: Dictionary, type: String, answer: String, seed: int) -> float:
+	var copy_realm := realm.duplicate(true)
+	var copy_band := band.duplicate(true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var rounds := 0
+	var output := 0.0
+	for i in PAYOFF_HORIZON:
+		var action := choose_action(BAND_POLICIES[type], copy_realm, copy_band)
+		var reply := answer if not bool(copy_band.settled) else "HOLD"
+		play_round(copy_realm, copy_band, reply, action, rng)
+		rounds += 1
+		output += float(copy_realm.output)
+		if bool(copy_realm.ruled_by_band):
+			break
+	var score := output / rounds
+	return score - RULED_PENALTY if bool(copy_realm.ruled_by_band) else score
 
 
 ## One round of the world, in this order: revenue, an outside threat, what the band does (by whether it
@@ -146,14 +265,14 @@ static func _unsettled(realm: Dictionary, band: Dictionary, answer: String, rng:
 		band.credits = float(band.credits) + TRIBUTE
 		return "tribute"
 
-	var force := float(band.force)
+	var force := effective_force(band)
 	if rng.randf() < force / (force + ARMY):
 		realm.treasury = float(realm.treasury) - LOOT
 		band.credits = float(band.credits) + LOOT
 		realm.output = maxf(float(realm.output) - RAID_OUTPUT_DAMAGE, OUTPUT_FLOOR)
-		band.force = force * (1.0 - LOSS_SHARE)
+		band.force = float(band.force) * (1.0 - LOSS_SHARE)
 		return "raid_won"
-	band.force = force * (1.0 - LOSS_SHARE)
+	band.force = float(band.force) * (1.0 - LOSS_SHARE)
 	return "raid_lost"
 
 
@@ -178,11 +297,11 @@ static func _settled(realm: Dictionary, band: Dictionary, answer: String, action
 			band.credits = float(band.credits) + SELL_INCOME
 			return "sell"
 		"TURN":
-			var force := float(band.force)
+			var force := effective_force(band)
 			if rng.randf() < force / (force + ARMY):
 				realm.ruled_by_band = true
 				return "turn_won"
-			band.force = force * 0.5
+			band.force = float(band.force) * 0.5
 			band.settled = false
 			realm.title = 0.0
 			realm.seats = 0

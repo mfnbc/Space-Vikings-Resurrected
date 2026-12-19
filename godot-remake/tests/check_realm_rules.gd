@@ -8,15 +8,24 @@ extends Node
 ## from resolving, that service pays PAY and clears arrears or builds them and drops loyalty, that selling brings
 ## SELL_INCOME and no defence, that a turn won rules the realm and a turn lost confiscates title and
 ## seats and halves the force, that growth follows title and stops at FORCE_CAP, that a fixed seed
-## plays the same rounds twice, and that the policies choose by their numbers alone: what each band does
+## plays the same rounds twice, that the policies choose by their numbers alone: what each band does
 ## while unsettled, loyal, in loyalty trouble, over the force ratio or owed arrears, and what each realm
-## answers an unsettled band and a settled one.
+## answers an unsettled band and a settled one, and that force landed within the realm's reach is exposed:
+## it counts at 1 - EXPOSURE of itself when all of it is landed, so a landed band wins a raid or a turn
+## less often than an aloft one over the same seeds, while each policy commits to a figure between 0 and 1.
+## It also holds the reading of that signal: the belief over the three honest types adds to 1 and puts most
+## weight on the loyal for a band that landed all of its force and on the ambitious for one that landed
+## nothing, and the answer by payoff is one of the three, the same twice over, and leaves realm and band as
+## they were.
 ##
 ##   godot --headless --path . res://tests/check_realm_rules.tscn
 
 const RealmRules = preload("res://scripts/rules/realm_rules.gd")
 
 const SEED := 1983
+
+## Seeds a fight is counted over, so a win chance is held as a count and not one draw.
+const SEEDS := 200
 
 
 func _ready() -> void:
@@ -32,6 +41,9 @@ func _ready() -> void:
 	_replay()
 	_band_policies()
 	_gov_policies()
+	_commitment()
+	_belief()
+	_payoff_answer()
 	print("realm rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -335,3 +347,85 @@ func _gov_policies() -> void:
 	_is("the payer holds against a settled band", RealmRules.choose_answer(payer, band) == "HOLD")
 	_is("the granter holds against a settled band", RealmRules.choose_answer(granter, band) == "HOLD")
 	_is("the generous realm grants a settled band again", RealmRules.choose_answer(generous, band) == "GRANT")
+
+
+## The commitment: force landed within the realm's reach is exposed, so it counts for less in the two win
+## chances and nothing else; each policy says how much of its force it lands before it is granted anything.
+func _commitment() -> void:
+	var aloft := RealmRules.new_band(0.0)
+	var half := RealmRules.new_band(0.5)
+	var landed := RealmRules.new_band(1.0)
+	_near("a band that has not landed brings its whole force", RealmRules.effective_force(aloft), RealmRules.FORCE_START)
+	_near("half a band landed counts at 1 - EXPOSURE/2 of it", RealmRules.effective_force(half), RealmRules.FORCE_START * (1.0 - RealmRules.EXPOSURE * 0.5))
+	_near("a band wholly landed counts at 1 - EXPOSURE of it", RealmRules.effective_force(landed), RealmRules.FORCE_START * (1.0 - RealmRules.EXPOSURE))
+
+	_is("a landed band wins a raid less often than an aloft one", _raid_wins(0.5) < _raid_wins(0.0))
+	_is("a landed band turns less often than an aloft one", _turn_wins(0.5) < _turn_wins(0.0))
+
+	var loyal: Dictionary = RealmRules.band_for(RealmRules.BAND_POLICIES["loyal"])
+	var ambitious: Dictionary = RealmRules.band_for(RealmRules.BAND_POLICIES["ambitious"])
+	_near("the loyal policy lands all of its force", float(loyal.landed), 1.0)
+	_near("the ambitious policy lands none of its force", float(ambitious.landed), 0.0)
+	for name in RealmRules.BAND_POLICIES:
+		var commit := float(RealmRules.BAND_POLICIES[name].commit)
+		_is("the %s policy commits between 0 and 1" % name, commit >= 0.0 and commit <= 1.0)
+
+
+## How many of SEEDS raids a band with `landed` of its force landed wins, each from its own seed.
+func _raid_wins(landed: float) -> int:
+	var wins := 0
+	for seed in SEEDS:
+		var world := _new()
+		world[1].landed = landed
+		if RealmRules.play_round(world[0], world[1], "RESIST", "RAID", _rng(seed)).outcome == "raid_won":
+			wins += 1
+	return wins
+
+
+## How many of SEEDS turns a settled band with `landed` of its force landed wins, each from its own seed.
+func _turn_wins(landed: float) -> int:
+	var wins := 0
+	for seed in SEEDS:
+		var world := _new()
+		world[1].settled = true
+		world[1].landed = landed
+		if RealmRules.play_round(world[0], world[1], "", "TURN", _rng(seed)).outcome == "turn_won":
+			wins += 1
+	return wins
+
+
+## The signal: how much force the band landed reads as a belief over the three honest types, which is what
+## the payoff weighs. A band that landed all of its force is taken for loyal; one that landed nothing is
+## taken for ambitious; either way the weights add to 1 and name only the types the government knows.
+func _belief() -> void:
+	var landed := RealmRules.new_band(1.0)
+	var aloft := RealmRules.new_band(0.0)
+	for band in [landed, aloft]:
+		var beliefs: Dictionary = RealmRules.belief(band)
+		var total := 0.0
+		for type in beliefs:
+			total += float(beliefs[type])
+		_near("the belief over the types adds to 1", total, 1.0)
+		_is("the belief names only the three honest types", beliefs.size() == 3 and not beliefs.has("faker"))
+
+	var landed_beliefs: Dictionary = RealmRules.belief(landed)
+	_is("a band that landed all of its force is taken for loyal", float(landed_beliefs["loyal"]) > float(landed_beliefs["ambitious"]))
+	var aloft_beliefs: Dictionary = RealmRules.belief(aloft)
+	_is("a band that landed nothing is taken for ambitious", float(aloft_beliefs["ambitious"]) > float(aloft_beliefs["loyal"]))
+
+
+## The answer by payoff: one of the three answers, the same twice over, and neither the realm nor the band
+## the wiser or the poorer for having asked.
+func _payoff_answer() -> void:
+	var world := _new()
+	world[1].landed = 0.5
+	var before_realm: Dictionary = world[0].duplicate(true)
+	var before_band: Dictionary = world[1].duplicate(true)
+
+	var answer: String = RealmRules.payoff_answer(world[0], world[1])
+	_is("the payoff answers with one of the three", answer == "RESIST" or answer == "TRIBUTE" or answer == "GRANT")
+	_is("the same band gets the same answer twice", answer == RealmRules.payoff_answer(world[0], world[1]))
+	_near("asking the payoff leaves the realm as it was", float(world[0].treasury), float(before_realm.treasury))
+	_near("asking the payoff leaves the output as it was", float(world[0].output), float(before_realm.output))
+	_is("asking the payoff leaves the band's force as it was", float(world[1].force) == float(before_band.force))
+	_is("asking the payoff leaves the band's landed figure as it was", float(world[1].landed) == float(before_band.landed))
