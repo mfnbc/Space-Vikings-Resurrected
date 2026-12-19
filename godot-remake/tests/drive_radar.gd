@@ -87,6 +87,19 @@ func _drive() -> void:
 	await _frames(5)
 	_check("with no radar R shows nothing", not radar.visible and _path() == FLIGHT)
 
+	# transfer between two rungs: show, pick progress, end
+	await _go(FLIGHT, func() -> void: pass)
+	radar = _scene().get("_radar")
+	radar.show_transfer(1.1, 25.0, 0.0)
+	await _frames(3)
+	_check("show_transfer makes the radar visible with transfer.r2 == 25.0", radar.visible and radar.transfer.r2 == 25.0)
+	radar.pick_transfer(0.5)
+	_check("pick_transfer sets u to 0.5", radar.transfer.u == 0.5)
+	await _frames(3)
+	radar.end_transfer()
+	await _frames(2)
+	_check("end_transfer clears transfer and hides the radar", radar.transfer.is_empty() and not radar.visible)
+
 	print("radar driven: %d wrong" % _bad)
 	get_tree().quit(1 if _bad > 0 else 0)
 

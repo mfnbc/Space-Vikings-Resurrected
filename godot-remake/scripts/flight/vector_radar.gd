@@ -9,7 +9,9 @@ extends Control
 ## side. Everything written goes on the console's display (`console.page`), as
 ## what the original's I.D. program says of it does. At the arrival at a star it shows the
 ## approach instead: the passes the ship may make, each plotted and numbered as the console's
-## menu has it (`show_approach`). What the radar does and where it goes
+## menu has it (`show_approach`). A transfer between two rungs can be shown over the orbital map
+## (`show_transfer`, `pick_transfer`, `end_transfer`): the planned path dashed, what is flown solid amber.
+## What the radar does and where it goes
 ## back to is scripts/rules/radar_rules.gd, held to the real game
 ## (tests/check_radar_rules.gd).
 
@@ -19,6 +21,7 @@ const DisplayList = preload("res://scripts/world/display_list.gd")
 const BlockFont = preload("res://scripts/flight/block_font.gd")
 const ApproachRules = preload("res://scripts/rules/approach_rules.gd")
 const MapRules = preload("res://scripts/rules/map_rules.gd")
+const NavigatorRules = preload("res://scripts/rules/navigator_rules.gd")
 
 signal closed(to_console: bool)
 
@@ -32,6 +35,8 @@ var identify := false
 ## picked (-1 for none), "u": how far along it the ship is, -1 to 1 (or 2 for not yet begun),
 ## "defender": whether there is one}.
 var approach := {}
+## A transfer between two rungs being flown, or empty: {"r1", "r2", "angle", "u"}.
+var transfer := {}
 
 ## The flight's display panel (hud_overlay.gd): the radar writes its page there.
 var console: Control
@@ -86,6 +91,25 @@ func end_approach() -> void:
 	_release_console()
 
 
+## Show a transfer between two rungs over the orbital map (no ping, so it does not interrupt).
+func show_transfer(r1: float, r2: float, angle := 0.0) -> void:
+	transfer = {"r1": r1, "r2": r2, "angle": angle, "u": 0.0}
+	identify = false
+	visible = true
+
+
+## Set how far along the transfer the ship is (only when a transfer is showing).
+func pick_transfer(u: float) -> void:
+	if not transfer.is_empty():
+		transfer.u = u
+
+
+func end_transfer() -> void:
+	transfer = {}
+	visible = false
+	_release_console()
+
+
 ## @witness RADAR 2050-2056
 ## @witness RADAR 2056-2059
 ## @witness RADAR 5000-5005
@@ -134,6 +158,8 @@ func _draw() -> void:
 		map.position.x = area.get_center().x - side / 2.0
 	if approach.is_empty():
 		_orbital_map(map, flicker)
+		if not transfer.is_empty():
+			_transfer_path(map, flicker)
 	else:
 		_approach_plan(map, flicker)
 	if identify:
@@ -149,6 +175,8 @@ func _write_console() -> void:
 	console.hide_target = true
 	if not approach.is_empty():
 		return # the menu has the display
+	if not transfer.is_empty():
+		return # the program writes its own text on the console
 	var columns: Callable = console.columns
 	if identify:
 		var text: Array = RadarRules.ship_id_text(RadarRules.ship_id_program(GameState.orbital_defender_tier))
@@ -384,6 +412,43 @@ func _approach_plan(map: Rect2, flicker: float) -> void:
 		_vpoly(PackedVector2Array([start + Vector2(0, -12), start + Vector2(-7, 7), start + Vector2(0, 3), start + Vector2(7, 7)]),
 				_tint(PHOSPHOR, flicker), true, 1.8)
 		BlockFont.draw(self, "ARRIVAL", start + Vector2(-24.0, 14.0), 1.0, Color(PHOSPHOR, 0.7))
+
+
+## A point of the transfer (planet-radii, angle 0 on r1) rotated by `angle`, then placed on the map
+## the way the markers are: direction (cos, -sin) at distance half * MapRules.radial(r).
+func _on_map(p: Vector2, centre: Vector2, half: float, angle: float) -> Vector2:
+	var c := cos(angle)
+	var s := sin(angle)
+	var rotated := Vector2(p.x * c - p.y * s, p.x * s + p.y * c)
+	var dir := Vector2(cos(atan2(rotated.y, rotated.x)), -sin(atan2(rotated.y, rotated.x)))
+	return centre + dir * half * MapRules.radial(rotated.length())
+
+
+## The transfer path over the orbital map: dashed faint planned path, solid amber flown part, amber cross ship.
+func _transfer_path(map: Rect2, flicker: float) -> void:
+	var centre := map.get_center()
+	var half := map.size.x * 0.5
+	var r1: float = transfer.r1
+	var r2: float = transfer.r2
+	var angle: float = transfer.angle
+	var u: float = transfer.u
+	# the whole planned path, dashed faint
+	var track: PackedVector2Array = NavigatorRules.track(r1, r2, 60)
+	for i in range(track.size() - 1):
+		if i % 2 == 0:
+			draw_line(_on_map(track[i], centre, half, angle), _on_map(track[i + 1], centre, half, angle),
+					Color(PHOSPHOR, 0.4), 1.0, true)
+	# the part already flown, solid amber
+	var trail := PackedVector2Array()
+	for k in range(31):
+		var state: Dictionary = NavigatorRules.state_at(r1, r2, float(k) * u / 30.0)
+		trail.append(_on_map(state.pos, centre, half, angle))
+	_vpoly(trail, _tint(AMBER, flicker), false, 2.0)
+	# the ship as a small cross at its current position
+	var now: Dictionary = NavigatorRules.state_at(r1, r2, u)
+	var spot: Vector2 = _on_map(now.pos, centre, half, angle)
+	_vline(spot + Vector2(-3.0, 0.0), spot + Vector2(3.0, 0.0), AMBER, 1.0)
+	_vline(spot + Vector2(0.0, -3.0), spot + Vector2(0.0, 3.0), AMBER, 1.0)
 
 
 func _dashed_box(rect: Rect2, colour: Color) -> void:

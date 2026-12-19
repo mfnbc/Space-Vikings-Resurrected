@@ -5,6 +5,7 @@ extends SceneTree
 ## A real picture needs a display; headless gives no image.
 
 const FLIGHT := "res://scenes/native_flight.tscn"
+const MapRules = preload("res://scripts/rules/map_rules.gd")
 
 
 func _initialize() -> void:
@@ -36,4 +37,16 @@ func _initialize() -> void:
 
 	image.save_png(path)
 	print("saved %s" % path)
+
+	# second picture with a transfer from L2 to low orbit, if a second argument is given
+	if args.size() > 1:
+		var transfer_path := args[1]
+		radar.show_transfer(235.0, 6.62, MapRules.SUN_ANGLE + PI - PI)
+		radar.pick_transfer(0.5)
+		await create_timer(1.0).timeout
+		var image2 := root.get_viewport().get_texture().get_image()
+		if image2 != null and not image2.is_empty():
+			image2.save_png(transfer_path)
+			print("saved %s" % transfer_path)
+
 	quit()
