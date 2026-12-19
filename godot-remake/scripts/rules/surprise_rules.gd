@@ -8,6 +8,7 @@ extends RefCounted
 ## tuned by play.
 
 const NavigatorRules = preload("res://scripts/rules/navigator_rules.gd")
+const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 ## A planet radius in metres.
 const R_M := 6.371e6
@@ -22,30 +23,30 @@ const C_MS := 299792458.0
 ## a force moving when none is on the spot, "approach_R": planet radii a raider must cover from where it arrives to
 ## where it acts, "dwell_h": hours the raid needs on target, "kind": the String "SETTLEMENT" or "DEPLOYMENT",
 ## "prize": an Array of Strings -- for a settlement ["LAND", "PEOPLE", "CAPITAL", "CHARTS", "STANDING"], for a
-## deployment ["FUEL", "GOODS", "HULLS"], "jump_h": hours a courier, the sponsor and a force need across a
-## hyperspace jump (0.0 where help is in the same system), "rotation_h": hours between reliefs of a deployment crew
+## deployment ["FUEL", "GOODS", "HULLS"], "sponsor_ly": distance in light-years to the sponsor that must answer
+## (0.0 where help is in the same system), "rotation_h": hours between reliefs of a deployment crew
 ## (0.0 for a settlement), "force": the standing force on the spot relative to a core planet garrison of 1.0}.
 const TARGETS := {
 	"CORE": {"help_R": 0.0, "sensor_R": 1.0, "on_spot": true, "decision_h": 0.5, "mobilize_h": 0.0, \
 		"approach_R": 24.0, "dwell_h": 6.0, "kind": "SETTLEMENT", \
 		"prize": ["LAND", "PEOPLE", "CAPITAL", "CHARTS", "STANDING"], \
-		"jump_h": 0.0, "rotation_h": 0.0, "force": 1.0},
+		"sponsor_ly": 0.0, "rotation_h": 0.0, "force": 1.0},
 	"OUTLIER": {"help_R": 0.0, "sensor_R": 1.0, "on_spot": false, "decision_h": 12.0, "mobilize_h": 24.0, \
 		"approach_R": 24.0, "dwell_h": 6.0, "kind": "SETTLEMENT", \
 		"prize": ["LAND", "PEOPLE", "CAPITAL", "CHARTS", "STANDING"], \
-		"jump_h": 96.0, "rotation_h": 0.0, "force": 0.2},
+		"sponsor_ly": 1.7, "rotation_h": 0.0, "force": 0.2},
 	"MOON": {"help_R": 50.0, "sensor_R": 50.0, "on_spot": false, "decision_h": 2.0, "mobilize_h": 6.0, \
 		"approach_R": 0.2, "dwell_h": 6.0, "kind": "DEPLOYMENT", \
-		"prize": ["FUEL", "GOODS", "HULLS"], "jump_h": 0.0, "rotation_h": 720.0, "force": 0.1},
+		"prize": ["FUEL", "GOODS", "HULLS"], "sponsor_ly": 0.0, "rotation_h": 720.0, "force": 0.1},
 	"YARD": {"help_R": 235.0, "sensor_R": 235.0, "on_spot": false, "decision_h": 2.0, "mobilize_h": 6.0, \
 		"approach_R": 0.2, "dwell_h": 4.0, "kind": "DEPLOYMENT", \
-		"prize": ["FUEL", "GOODS", "HULLS"], "jump_h": 0.0, "rotation_h": 1440.0, "force": 0.1},
+		"prize": ["FUEL", "GOODS", "HULLS"], "sponsor_ly": 0.0, "rotation_h": 1440.0, "force": 0.1},
 	"BELT": {"help_R": 35000.0, "sensor_R": 35000.0, "on_spot": false, "decision_h": 12.0, "mobilize_h": 12.0, \
 		"approach_R": 0.05, "dwell_h": 4.0, "kind": "DEPLOYMENT", \
-		"prize": ["FUEL", "GOODS", "HULLS"], "jump_h": 0.0, "rotation_h": 2160.0, "force": 0.1},
+		"prize": ["FUEL", "GOODS", "HULLS"], "sponsor_ly": 0.0, "rotation_h": 2160.0, "force": 0.1},
 	"OUTER": {"help_R": 117000.0, "sensor_R": 117000.0, "on_spot": false, "decision_h": 24.0, \
 		"mobilize_h": 24.0, "approach_R": 0.5, "dwell_h": 8.0, "kind": "DEPLOYMENT", \
-		"prize": ["FUEL", "GOODS", "HULLS"], "jump_h": 0.0, "rotation_h": 4320.0, "force": 0.1},
+		"prize": ["FUEL", "GOODS", "HULLS"], "sponsor_ly": 0.0, "rotation_h": 4320.0, "force": 0.1},
 }
 
 
@@ -70,7 +71,8 @@ static func travel_hours(distance_r: float, accel_g: float = -1.0) -> float:
 static func response_hours(target: Dictionary, accel_g: float = -1.0) -> float:
 	var hours: float = light_lag_hours(target.sensor_R) + target.decision_h
 	if not target.on_spot:
-		hours += travel_hours(target.help_R, accel_g) + target.mobilize_h + target.jump_h
+		hours += travel_hours(target.help_R, accel_g) + target.mobilize_h \
+			+ 2.0 * NewsRules.courier_days(target.sponsor_ly) * 24.0
 	return hours
 
 

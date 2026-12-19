@@ -79,7 +79,7 @@ func _windows() -> void:
 		SurpriseRules.window_hours(SurpriseRules.TARGETS.MOON))
 
 
-## The new keys: kind, prize, jump_h, rotation_h, force; and the two new functions is_settlement and crew_factor.
+## The new keys: kind, prize, sponsor_ly, rotation_h, force; and the two new functions is_settlement and crew_factor.
 func _kinds() -> void:
 	var outlier: Dictionary = SurpriseRules.TARGETS.OUTLIER
 
@@ -87,8 +87,16 @@ func _kinds() -> void:
 	_near("OUTLIER window", SurpriseRules.window_hours(outlier), 111.9, 1.5)
 	_is("OUTLIER is raidable", SurpriseRules.raidable(outlier))
 
-	# response_hours for OUTLIER includes jump_h.
+	# response_hours for OUTLIER includes the jump leg from its sponsor distance.
 	_near("OUTLIER response_hours", SurpriseRules.response_hours(outlier), 132.0, 0.1)
+
+	# The jump leg follows the sponsor's distance: 1.7 ly is two jumps of 2.0 days each, 96 hours; a sponsor
+	# three times further out costs far more than that.
+	_near("OUTLIER sponsor_ly", outlier.sponsor_ly, 1.7, 1e-9)
+	var far_outlier: Dictionary = outlier.duplicate()
+	far_outlier.sponsor_ly = 5.0
+	_is("a farther sponsor lengthens the answer by over 150 hours", \
+		SurpriseRules.response_hours(far_outlier) - SurpriseRules.response_hours(outlier) > 150.0)
 
 	# is_settlement.
 	_is("CORE is_settlement", SurpriseRules.is_settlement(SurpriseRules.TARGETS.CORE))
@@ -100,7 +108,7 @@ func _kinds() -> void:
 		var target: Dictionary = SurpriseRules.TARGETS[key]
 		_is("%s has kind" % key, target.has("kind"))
 		_is("%s has prize" % key, target.has("prize"))
-		_is("%s has jump_h" % key, target.has("jump_h"))
+		_is("%s has sponsor_ly" % key, target.has("sponsor_ly"))
 		_is("%s has rotation_h" % key, target.has("rotation_h"))
 		_is("%s has force" % key, target.has("force"))
 
