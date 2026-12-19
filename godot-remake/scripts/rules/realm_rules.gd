@@ -92,7 +92,10 @@ const LIKELIHOOD := {
 ## less this much if the band ends up ruling it. The government weighs each honest type by its belief and
 ## picks the answer with the most to lose or gain.
 const RULED_PENALTY := 5.0
-const PAYOFF_HORIZON := 20
+## A whole game of rounds: an ambitious band grows at FORCE_GROWTH * title (0.01 a round for a 2% grant),
+## so it takes about 30 rounds to turn; a shorter lookahead never sees a takeover and the calculating
+## government grants to everyone.
+const PAYOFF_HORIZON := 60
 const PAYOFF_ROLLOUTS := 6
 
 
