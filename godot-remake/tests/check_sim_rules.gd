@@ -100,7 +100,7 @@ func _tribute() -> void:
 func _grant() -> void:
 	var planet := SimRules.new_planet()
 	var raider := SimRules.new_raider()
-	for i in 6:
+	for i in ceili(SimRules.GRANT_CAP / SimRules.GRANT_STEP):
 		SimRules.play_round(planet, raider, "RAID", "GRANT", _rng())
 	_near("the stake stops at GRANT_CAP", planet.stake, SimRules.GRANT_CAP)
 	_is("a grant costs no troops", raider.troops == 1000)

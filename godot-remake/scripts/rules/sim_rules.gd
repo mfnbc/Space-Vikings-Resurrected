@@ -14,7 +14,9 @@ const BAD_YEAR_CHANCE := 0.15
 const BAD_YEAR_FACTOR := 0.5
 ## What the planet pays to be left alone, how much land a grant gives, and the most it will give.
 const TRIBUTE_ASK := 25.0
-const GRANT_STEP := 0.1
+## A first land grant is what a settler band needs (a few percent of a planet), not the political third
+## that GRANT_CAP stands for; the ratchet takes it from the first to the second in small steps.
+const GRANT_STEP := 0.02
 const GRANT_CAP := 0.34
 ## The planet's garrison, and what a raid costs both sides.
 const DEFENCE := 800.0
