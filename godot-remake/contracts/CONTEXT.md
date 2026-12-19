@@ -41,3 +41,10 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - Screens and programs: scripts/flight/*.gd. Drivers (play a screen with keys): tests/drive_*.gd (+ .tscn).
 - Console programs are coroutines: `await console.menu(title, items, said)`, `ask_yes_no`, `ask_number`, `say`.
 - State shared across screens: autoload/game_state.gd (`GameState`).
+
+## The drive and burn times (decided 2026-12-19)
+
+- The in-system drive is a deuterium-deuterium fusion reaction drive. Exhaust speed is fixed (ve = 40 v0, SHIP.ve). The technology dial is the ship's specific power alpha in W per kg: acceleration = 2 * eta * alpha / ve. Proposed alpha is 300 kW/kg with eta 0.5, which is about 0.1 g.
+- In the game's units, 1 g is one v0 per unit of time, so a burn of dv takes dv / accel units of time, and ApproachRules.MINUTES converts units to minutes.
+- A burn is "instant" only if it is a small share of the local orbit. Near the planet it is not: a 1 v0 burn takes about 2.5 hours at 0.1 g. Burn time and its share of the local orbit belong to every move.
+- Not built: finite-burn paths, the arrival brake as a long film. Burns are still treated as instant in the energy and the film.

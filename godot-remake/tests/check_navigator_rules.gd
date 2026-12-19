@@ -24,6 +24,7 @@ func _ready() -> void:
 	_words()
 	_track()
 	_ledger()
+	_burn()
 	print("navigator rules: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -191,3 +192,26 @@ func _ledger() -> void:
 	print("  total: %d days, %.2f energy left" % [roundi(days), energy])
 	_near("the voyage takes about 47 days", days, 41.5 + 2.0 + 2.0 + 2.0, 4.0)
 	_is("the voyage leaves most of the tank", energy > 55.0 and energy < 61.0)
+
+
+## The burn time and its share of the orbit: accel is about 0.1 g, a 1 v0 burn takes about 2.5 hours,
+## a small burn at geosync is a tiny fraction of the orbit, a big burn near the planet is half an orbit,
+## burn_text writes minutes/hours/days, and every move has positive burn and share while hold has zero.
+func _burn() -> void:
+	_is("accel is between 0.09 and 0.10", NavigatorRules.accel() >= 0.09 and NavigatorRules.accel() <= 0.10)
+	var one_v0_hours := NavigatorRules.burn_time(1.0) * ApproachRules.MINUTES / 60.0
+	_is("burn_time(1.0) is between 2.2 and 2.7 hours", one_v0_hours >= 2.2 and one_v0_hours <= 2.7)
+	var geo_share := NavigatorRules.burn_share(0.10, 6.62)
+	_is("burn_share(0.10, 6.62) is between 0.005 and 0.02", geo_share >= 0.005 and geo_share <= 0.02)
+	var low_share := NavigatorRules.burn_share(0.37, 1.1)
+	_is("burn_share(0.37, 1.1) is between 0.4 and 0.7", low_share >= 0.4 and low_share <= 0.7)
+	_is("burn_text(5.0 / MINUTES) is 5M", NavigatorRules.burn_text(5.0 / ApproachRules.MINUTES) == "5M")
+	_is("burn_text(120.0 / MINUTES) is 2.0H", NavigatorRules.burn_text(120.0 / ApproachRules.MINUTES) == "2.0H")
+	_is("burn_text(4320.0 / MINUTES) is 3.0D", NavigatorRules.burn_text(4320.0 / ApproachRules.MINUTES) == "3.0D")
+	for place in ["L2", "GEOSYNC", "LOW", "FLAT"]:
+		var moves := NavigatorRules.moves(place, 62.0)
+		for move in moves:
+			_is("move from %s to %s has burn > 0" % [place, move.to], move.burn > 0.0)
+			_is("move from %s to %s has share > 0" % [place, move.to], move.share > 0.0)
+	var hold_card := NavigatorRules.hold("L2", 10.0, 62.0)
+	_near("hold card has burn == 0", hold_card.burn, 0.0)

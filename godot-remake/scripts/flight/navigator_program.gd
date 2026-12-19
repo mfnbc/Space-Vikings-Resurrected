@@ -90,6 +90,10 @@ func _film(from_place: String, to_place: String, move: Dictionary) -> void:
 		var state: Dictionary = NavigatorRules.state_at(r1, r2, u)
 		var lines: Array = ["-ORBITAL MOVE-", String(move.name), "",
 				"RANGE %.1f RADII" % state.range, "DAY %s" % NavigatorRules.days_text(state.days)]
+		var burn_line := "BURN %s" % NavigatorRules.burn_text(move.burn)
+		if move.share >= 0.1:
+			burn_line += ", %d%% OF ORBIT" % roundi(move.share * 100.0)
+		lines.append(burn_line)
 		if defender and state.range >= shell_inner and state.range <= shell_outer:
 			lines.append("IN THE DEFENDER'S SHELL")
 		_console.show(lines)

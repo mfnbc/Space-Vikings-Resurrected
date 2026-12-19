@@ -19,6 +19,15 @@ const NAMES := {"L2": "L2 SADDLE", "GEOSYNC": "GEOSYNC", "LOW": "LOW ORBIT", "FL
 ## Stardate units per day of in-game time (one stardate unit = one day).
 const STARDATE_PER_DAY := 1.0
 
+## Specific power of the fusion drive, in watts per kilogram of ship.
+const SPECIFIC_POWER := 300000.0
+## Efficiency of the reactor: fraction of its power that leaves as the exhaust jet's power; the rest is lost as heat.
+const EFFICIENCY := 0.5
+## Surface circular speed in metres per second (for converting specific power to acceleration).
+const V0_MS := 7905.0
+## Surface gravity in metres per second squared.
+const G_MS2 := 9.81
+
 
 ## The radius of a place, in planet radii.
 static func radius(place: String) -> float:
@@ -27,13 +36,38 @@ static func radius(place: String) -> float:
 	return RADII[place]
 
 
+## The ship's acceleration in g from the fusion drive (about 0.097 at the proposed specific power).
+static func accel() -> float:
+	return 2.0 * EFFICIENCY * SPECIFIC_POWER / (ApproachRules.SHIP.ve * V0_MS) / G_MS2
+
+
+## The units of time a burn of delta-v dv takes at full thrust (ignores the ship getting lighter).
+static func burn_time(dv: float) -> float:
+	return dv / accel()
+
+
+## The burn time as a fraction of the orbital period at radius r.
+static func burn_share(dv: float, r: float) -> float:
+	return burn_time(dv) / OrbitRules.period(r)
+
+
+## A span of time in the words the console puts it in (minutes, hours, or days).
+static func burn_text(units: float) -> String:
+	var minutes := units * ApproachRules.MINUTES
+	if minutes < 90.0:
+		return "%dM" % roundi(minutes)
+	if minutes < 2880.0:
+		return "%.1fH" % (minutes / 60.0)
+	return "%.1fD" % (minutes / 1440.0)
+
+
 ## A span of time in the units of time, in days.
 static func days_of(units: float) -> float:
 	return units * ApproachRules.MINUTES / 1440.0
 
 
 ## Staying at `place` for `days`, as a card of the same shape as a move: {"name", "to", "dv", "energy",
-## "days", "affordable", "left", "exposed"}. A place with no upkeep in the table costs nothing to hold.
+## "days", "affordable", "left", "exposed", "burn", "share"}. A place with no upkeep in the table costs nothing to hold.
 static func hold(place: String, days: float, energy: float) -> Dictionary:
 	var known: bool = PlacesRules.PLACES.has(place)
 	var dv := float(PlacesRules.PLACES[place].upkeep_dv) * days if known else 0.0
@@ -47,6 +81,8 @@ static func hold(place: String, days: float, energy: float) -> Dictionary:
 		"affordable": energy >= cost,
 		"left": maxf(energy - cost, 0.0),
 		"exposed": false, # the ship is where it was parked, not on the way anywhere
+		"burn": 0.0,
+		"share": 0.0,
 	}
 
 
@@ -103,7 +139,7 @@ static func state_at(r1: float, r2: float, u: float) -> Dictionary:
 
 
 ## The moves from `place` to every other place, nearest first within each way of going (up, then down),
-## each {"to", "name", "dv", "energy", "days", "affordable", "left", "exposed"}. There is no move between
+## each {"to", "name", "dv", "energy", "days", "affordable", "left", "exposed", "burn", "share"}. There is no move between
 ## L2 and FLAT: L2 is already flat space.
 static func moves(place: String, energy: float) -> Array:
 	var rows: Array = []
@@ -140,4 +176,6 @@ static func _move(place: String, to: String, energy: float) -> Dictionary:
 		"left": maxf(energy - cost, 0.0),
 		"exposed": minf(r1, r2) < ApproachRules.PLANET.defender + ApproachRules.PLANET.range \
 			and maxf(r1, r2) > ApproachRules.PLANET.defender - ApproachRules.PLANET.range,
+		"burn": burn_time(dv),
+		"share": burn_share(dv, minf(r1, r2)),
 	}
