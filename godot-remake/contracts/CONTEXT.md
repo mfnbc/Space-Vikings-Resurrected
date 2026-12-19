@@ -48,3 +48,10 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - In the game's units, 1 g is one v0 per unit of time, so a burn of dv takes dv / accel units of time, and ApproachRules.MINUTES converts units to minutes.
 - A burn is "instant" only if it is a small share of the local orbit. Near the planet it is not: a 1 v0 burn takes about 2.5 hours at 0.1 g. Burn time and its share of the local orbit belong to every move.
 - Not built: finite-burn paths, the arrival brake as a long film. Burns are still treated as instant in the energy and the film.
+
+## The headless core (decided 2026-12-19)
+
+- The game is being rebuilt as a headless core first: scripts/core/game_core.gd, a RefCounted (no Node, no screen, no autoload) that owns all state as one plain Dictionary and one seeded RandomNumberGenerator. `legal_actions()` returns the menu (each an {id, kind, label, energy, days, ...}); `apply(id)` charges it and returns an Array of event dictionaries, the script for a later film. Bots play through the same two calls.
+- A rules file stays a set of static functions on plain values; the core calls them. Never reach into the GameState autoload from the core: take values as arguments.
+- The core is deterministic: same seed and same action ids give the same events.
+- Two modes (2026-12-19): the core is multi-actor. An actor has a role, "raider" or "planet", its own state and its own menu: legal_actions(actor_id) and apply(actor_id, id). A person or a bot can drive any actor; the core steps the rest by their policies. Later, a planet's sent raiders and embedded holdings are actors owned by an actor.
