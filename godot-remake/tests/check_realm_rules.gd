@@ -429,3 +429,13 @@ func _payoff_answer() -> void:
 	_near("asking the payoff leaves the output as it was", float(world[0].output), float(before_realm.output))
 	_is("asking the payoff leaves the band's force as it was", float(world[1].force) == float(before_band.force))
 	_is("asking the payoff leaves the band's landed figure as it was", float(world[1].landed) == float(before_band.landed))
+
+	# The fear dial: at 0.0 the government never fears being ruled, so it grants to all; at 1000.0 it
+	# fears it so much it never does.
+	var fresh := RealmRules.new_band(1.0)
+	var no_fear_answer: String = RealmRules.payoff_answer(RealmRules.new_realm(), fresh, 0.0)
+	_is("with fear 0.0 a fresh landed band is granted", no_fear_answer == "GRANT")
+
+	var ambitious := RealmRules.band_for(RealmRules.BAND_POLICIES["ambitious"])
+	var high_fear_answer: String = RealmRules.payoff_answer(RealmRules.new_realm(), ambitious, 1000.0)
+	_is("with fear 1000.0 an ambitious band is not granted", high_fear_answer != "GRANT")

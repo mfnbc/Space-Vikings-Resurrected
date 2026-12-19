@@ -177,14 +177,14 @@ static func belief(band: Dictionary) -> Dictionary:
 ## RULED_PENALTY if the band rules it. Each answer's score is the types' beliefs times their mean scores;
 ## the best wins, and a tie goes to the earlier of RESIST, TRIBUTE, GRANT. Neither `realm` nor `band` is
 ## changed: every rollout plays on its own copy.
-static func payoff_answer(realm: Dictionary, band: Dictionary) -> String:
+static func payoff_answer(realm: Dictionary, band: Dictionary, fear: float = RULED_PENALTY) -> String:
 	var beliefs := belief(band)
 	var best := ""
 	var best_score := -INF
 	for answer in ["RESIST", "TRIBUTE", "GRANT"]:
 		var score := 0.0
 		for type in LIKELIHOOD:
-			score += float(beliefs[type]) * _type_score(realm, band, type, answer)
+			score += float(beliefs[type]) * _type_score(realm, band, type, answer, fear)
 		if score > best_score:
 			best = answer
 			best_score = score
@@ -192,18 +192,18 @@ static func payoff_answer(realm: Dictionary, band: Dictionary) -> String:
 
 
 ## What one answer is worth against one honest type: the mean of its rollouts' scores.
-static func _type_score(realm: Dictionary, band: Dictionary, type: String, answer: String) -> float:
+static func _type_score(realm: Dictionary, band: Dictionary, type: String, answer: String, fear: float) -> float:
 	var total := 0.0
 	for k in PAYOFF_ROLLOUTS:
-		total += _rollout(realm, band, type, answer, k + 1)
+		total += _rollout(realm, band, type, answer, k + 1, fear)
 	return total / PAYOFF_ROLLOUTS
 
 
 ## One game of the payoff: a copy of the realm and the band, played PAYOFF_HORIZON rounds by a band of
 ## `type` (with its real landed figure) against an answer that holds once it holds land. Returns the mean
-## output the copies are left with, less RULED_PENALTY if the band rules the realm; it stops early once
-## that happens. The rollout's own rng is seeded with `seed`, so the game replays.
-static func _rollout(realm: Dictionary, band: Dictionary, type: String, answer: String, seed: int) -> float:
+## output the copies are left with, less `fear` if the band rules the realm; it stops early once that
+## happens. The rollout's own rng is seeded with `seed`, so the game replays.
+static func _rollout(realm: Dictionary, band: Dictionary, type: String, answer: String, seed: int, fear: float) -> float:
 	var copy_realm := realm.duplicate(true)
 	var copy_band := band.duplicate(true)
 	var rng := RandomNumberGenerator.new()
@@ -219,7 +219,7 @@ static func _rollout(realm: Dictionary, band: Dictionary, type: String, answer: 
 		if bool(copy_realm.ruled_by_band):
 			break
 	var score := output / rounds
-	return score - RULED_PENALTY if bool(copy_realm.ruled_by_band) else score
+	return score - fear if bool(copy_realm.ruled_by_band) else score
 
 
 ## One round of the world, in this order: revenue, an outside threat, what the band does (by whether it
