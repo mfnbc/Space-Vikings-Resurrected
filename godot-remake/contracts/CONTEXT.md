@@ -55,3 +55,7 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - A rules file stays a set of static functions on plain values; the core calls them. Never reach into the GameState autoload from the core: take values as arguments.
 - The core is deterministic: same seed and same action ids give the same events.
 - Two modes (2026-12-19): the core is multi-actor. An actor has a role, "raider" or "planet", its own state and its own menu: legal_actions(actor_id) and apply(actor_id, id). A person or a bot can drive any actor; the core steps the rest by their policies. Later, a planet's sent raiders and embedded holdings are actors owned by an actor.
+
+## Layers (2026-12-19)
+
+- Build the game in layers: layer 0 is economy and physics only (plain functions of numbers, no actors' minds): the orbital rules and scripts/rules/fiscal_rules.gd (the cost of paying a soldier in coin or in land). Layer 1 is politics on top (the realm toy's government, owners and bands, which use layer 0's costs). The core then holds actors.
