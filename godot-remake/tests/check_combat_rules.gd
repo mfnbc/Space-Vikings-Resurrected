@@ -58,6 +58,7 @@ func _ready() -> void:
 			i = j
 		else:
 			i += 1
+	_fighters_off()
 	print("combat rules: %d passes compared, %d wrong; outcomes %s; events %s" % [_checked, _bad, str(_outcomes), str(_events)])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -72,6 +73,7 @@ func _pass(a: Dictionary, b: Dictionary, next: Dictionary) -> void:
 	GameState.current_planet = 0
 	var vars: Dictionary = a["vars"]
 	var rules := CombatRules.new()
+	rules.fighters_enabled = true # the recordings were made with the planet's fighters on
 	var dice: Array = b["drawn"].duplicate()
 	var used := [0]
 	rules.rnd = func() -> float:
@@ -135,6 +137,30 @@ func _pass(a: Dictionary, b: Dictionary, next: Dictionary) -> void:
 			print("       before: %s %s" % [str(a["bytes"]), str(show)])
 			print("       dice (%d): %s button %d; events %s outcome %d" % [dice.size(), str(dice.slice(0, 12)), a["btn"],
 					str(result["events"].map(func(e: Dictionary) -> String: return e["kind"])), result["outcome"]])
+
+
+## With the planet's fighters on in number but the rules' FIGHTERS_ENABLED off, a pass that
+## would have sent one sends none: run again and again with dice that always say "send it".
+func _fighters_off() -> void:
+	var passes := 0
+	for i in 40:
+		GameState.start_new_game()
+		GameState.current_planet = 0
+		GameState.planet_tech[0] = 3
+		GameState.gf_planet_surrendered = false
+		GameState.in_atmosphere = true
+		GameState.orbital_defender_tier = 1
+		GameState.flight_escort_fighters = 30
+		var rules := CombatRules.new()
+		rules.rnd = func() -> float: return 0.0 # every throw says the defender fires and a fighter passes
+		var result := rules.fight(false, CombatRules.DEFENDER + Vector3(10.0, 10.0, 10.0), Vector2.ZERO, 0.0)
+		passes += 1
+		for event: Dictionary in result["events"]:
+			if event["kind"] == "fighter":
+				_bad += 1
+				print("WRONG  fighters off: pass %d of the box run sent a fighter with %d left" % [i, GameState.flight_escort_fighters])
+	_checked += passes
+	print("fighters off: %d passes in the firing box with 30 fighters, none sent one" % passes)
 
 
 func _put(address: int, value: int) -> void:

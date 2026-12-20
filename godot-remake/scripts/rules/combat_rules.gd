@@ -79,6 +79,8 @@ const BYTE_MAX := 255.0
 
 ## RND(1). The tests load the dice.
 var rnd: Callable = func() -> float: return randf()
+## The planet's fighters wait for the balloon tower defence, which is not built yet.
+var fighters_enabled := false
 ## The box a missile hits the defender in (line 1050's, by default, which the recordings hold it
 ## to); the game sets it to the ship it draws.
 var hit_box := AABB(DEFENDER + Vector3(-BOX_X, -BOX_Y_BELOW, -BOX_Z), Vector3(2.0 * BOX_X, BOX_Y_BELOW + BOX_Y_ABOVE, 2.0 * BOX_Z))
@@ -132,13 +134,13 @@ func fight(button: bool, eye: Vector3, attitude: Vector2, vv: float, factors: Ar
 		outcome = _defender_fire(events)
 		if outcome != Outcome.NONE:
 			return {"outcome": outcome, "events": events}
-		if rnd.call() < 0.5 and GameState.flight_escort_fighters > 0:
+		if rnd.call() < 0.5 and fighters_enabled and GameState.flight_escort_fighters > 0: # 190
 			_fighter_pass(events)
 	if not GameState.gf_planet_surrendered and _in_firing_box(eye): # 192
 		outcome = _defender_fire(events)
 		if outcome != Outcome.NONE:
 			return {"outcome": outcome, "events": events}
-		if rnd.call() < 0.6 and GameState.flight_escort_fighters > 0:
+		if rnd.call() < 0.6 and fighters_enabled and GameState.flight_escort_fighters > 0: # 192
 			_fighter_pass(events)
 	return {"outcome": Outcome.NONE, "events": events}
 
