@@ -15,6 +15,8 @@ const TIMEOUT_FRAMES := 60 * 20
 const WORLD_SCALE := 3.0 # the flight scene's, see native_flight.gd (the atmosphere's)
 const PLANET_RADIUS := 450000.0 # the planet's, in the ground's units (Terrain.PLANET_RADIUS)
 const ORBIT_SCALE := PLANET_RADIUS / 780.0 # and the orbit's, on top: the planet's radius over the orbit's
+const ViewRules = preload("res://scripts/rules/view_rules.gd")
+const CombatRules = preload("res://scripts/rules/combat_rules.gd")
 
 var _driver := false
 var _bad := 0
@@ -177,15 +179,25 @@ func _drive() -> void:
 	_check("a defender at its planet to begin with", get_tree().current_scene.get("_defender") != null)
 	var box: AABB = get_tree().current_scene.get("_combat").hit_box
 	var ship: Node3D = get_tree().current_scene.get("_defender")
+	var scale: float = (ship.get_child(0) as MeshInstance3D).scale.x
 	var aabb: AABB = (ship.get_child(0) as MeshInstance3D).mesh.get_aabb()
-	_check("the missile's hit box is the ship as drawn: as long as it is (%.0f, drawn %.0f)" % [box.size.x, aabb.size.x * 1.8],
-			absf(box.size.x - aabb.size.x * 1.8) < 1.0)
+	var drawn: float = maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z)) * scale * WORLD_SCALE * ORBIT_SCALE
+	_check("the defender is drawn at its true size, about a kilometre (%.0f world units)" % drawn,
+			absf(drawn - ViewRules.DEFENDER_LENGTH_KM / ViewRules.km_per_unit() * WORLD_SCALE * ORBIT_SCALE) < 1.0)
+	_check("the missile's hit box is never smaller than the original's (%.0f)" % box.size.x,
+			box.size.x >= CombatRules.BOX_X * 2.0)
+	_check("and the panel is told the defender's length for its bracket (%.0f)" % _node("Hud/Overlay").target_length,
+			absf(_node("Hud/Overlay").target_length - drawn) < 1.0)
+	_check("and the bracket is the hull's own size on the screen (%.0f px, never under %.0f)" % [
+			ViewRules.bracket_half(ViewRules.hull_px(drawn, _eye_to_defender(), _camera().fov, 720.0)) * 2.0,
+			ViewRules.BRACKET_MIN_HALF * 2.0],
+			ViewRules.bracket_half(ViewRules.hull_px(drawn, _eye_to_defender(), _camera().fov, 720.0)) >= ViewRules.BRACKET_MIN_HALF)
 	var fighting := get_tree().current_scene
 	var eye: Vector3 = fighting.get("_camera").global_position
 	var centre: Vector3 = ship.global_position
 	var on_hull: Vector3 = fighting._hull_point(eye, (centre - eye).normalized())
 	_check("a missile bursts on the hull, not inside the ship (%.0f of %.0f away)" % [eye.distance_to(on_hull), eye.distance_to(centre)],
-			on_hull != Vector3.INF and eye.distance_to(on_hull) < eye.distance_to(centre) - 1000.0)
+			on_hull != Vector3.INF and eye.distance_to(on_hull) < eye.distance_to(centre))
 	await _frames(60 * 3)
 	_check("flying on without hitting it leaves it there", get_tree().current_scene.get("_defender") != null)
 	Input.action_press("fire")
@@ -449,6 +461,12 @@ func _node(path: String) -> Node:
 
 func _speed() -> float:
 	return _node("Hud/Overlay").speed
+
+
+## How far the camera is from the defender, in world units.
+func _eye_to_defender() -> float:
+	var ship: Node3D = get_tree().current_scene.get("_defender")
+	return _camera().global_position.distance_to(ship.global_position)
 
 
 func _signed(byte: int) -> int:

@@ -48,6 +48,7 @@ const EndProgram = preload("res://scripts/flight/end_program.gd")
 const RadarRules = preload("res://scripts/rules/radar_rules.gd")
 const ComRules = preload("res://scripts/rules/com_rules.gd")
 const MapRules = preload("res://scripts/rules/map_rules.gd")
+const ViewRules = preload("res://scripts/rules/view_rules.gd")
 
 ## The world is this much bigger than the original's units: every distance, size and range of the
 ## game's world, its speeds with them, so the time to reach anything is what it was; the weapons'
@@ -73,10 +74,6 @@ const CITIES := [0, 14, 40, 90, 144]
 ## a hand lining up a missile is not): the defender and its fighters at that pace give you
 ## the time the original did.
 const FIGHT_PASS := 2.0
-## How much bigger the defender is drawn than the original's wireframe (460 long, about 5500 from the
-## ship at the start, which is a speck), with its hit box: the distances, the speeds and the missile's
-## range stay the original's, so the time to reach it is what it was.
-const DEFENDER_SCALE := 1.8
 const DEFENDER_AT := Vector3(400.0, -100.0, -3500.0) ## STARSHIP SIMULATOR.bas line 2: X9, Y9, Z9
 const SUN := Vector3(0.6, 0.25, -0.75)
 const SKY_STARS := 700
@@ -116,6 +113,7 @@ var _dead := false
 var _jumping := false
 var _planet: MeshInstance3D
 var _defender: Node3D
+var _defender_scale := 1.0 ## the scale applied to the defender's mesh, for the hit box
 var _hull_body: MeshInstance3D ## the defender's drawn hull, and its triangles, for where a missile meets it
 var _hull: TriangleMesh
 var _shake := 0.0 ## camera shake left, from a burst or a hit; dies away
@@ -601,6 +599,11 @@ func _apply_world() -> void:
 	_light_for(0.0 if air else 1.0)
 	_world_env.environment = _air_env if air else _space_env
 	_overlay.target = null if air else _defender
+	var defender_length := 0.0
+	if _hull_body != null and _hull_body.mesh != null:
+		var span: Vector3 = _hull_body.mesh.get_aabb().size
+		defender_length = maxf(span.x, maxf(span.y, span.z)) * _defender_scale * WORLD_SCALE * ORBIT_SCALE
+	_overlay.target_length = defender_length
 	for star: Node3D in _stars:
 		star.visible = not air
 
@@ -775,7 +778,10 @@ func _make_defender() -> void:
 		body.mesh = Craft.mesh()
 		body.scale = Vector3.ONE * 120.0
 	body.material_override = Craft.material(Color(0.62, 0.68, 0.78))
-	body.scale *= DEFENDER_SCALE
+	var aabb := body.mesh.get_aabb()
+	var longest := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	_defender_scale = ViewRules.defender_scale(longest)
+	body.scale *= _defender_scale
 	_defender.add_child(body)
 	_fit_hit_box(body)
 	_hull_body = body
@@ -802,9 +808,9 @@ func _fit_hit_box(body: MeshInstance3D) -> void:
 	if body.mesh == null:
 		return
 	var aabb := body.mesh.get_aabb()
-	var middle := aabb.get_center() * DEFENDER_SCALE
+	var middle := aabb.get_center() * _defender_scale
 	var centre := DEFENDER_AT + Vector3(middle.x, middle.y, -middle.z) # in the original's units: z is reversed
-	var half := aabb.size / 2.0 * DEFENDER_SCALE
+	var half := aabb.size / 2.0 * _defender_scale
 	half = Vector3(maxf(half.x, CombatRules.BOX_X), maxf(half.y, CombatRules.BOX_Y_ABOVE), maxf(half.z, CombatRules.BOX_Z))
 	_combat.hit_box = AABB(centre - half, half * 2.0)
 

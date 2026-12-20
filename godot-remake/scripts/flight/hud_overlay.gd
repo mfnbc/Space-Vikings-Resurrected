@@ -17,6 +17,7 @@ const RING := preload("res://assets/shaders/ring.gdshader")
 const PLASTIC := preload("res://assets/shaders/plastic.gdshader")
 const GLASS := preload("res://assets/shaders/glass.gdshader")
 const SWITCHES := preload("res://scripts/flight/switch_panel.gd")
+const ViewRules = preload("res://scripts/rules/view_rules.gd")
 const BlockFont = preload("res://scripts/flight/block_font.gd")
 const AMBER_TEXT := Color(1.0, 0.69, 0.0) ## an 80s terminal's amber
 const GAUGE_RADIUS := 52.0
@@ -30,6 +31,7 @@ const WORST_PAGE := 15 ## rows the longest page needs (the galaxy directory, 13,
 
 var camera: Camera3D
 var target: Node3D ## null when there is none
+var target_length := 0.0 ## the target's length in world units, for the bracket
 var pitch := 0.0 ## the flight's own units, 256 to the circle
 var bank := 0.0
 var speed := 0.0
@@ -113,14 +115,15 @@ func _draw_target() -> void:
 	var range_units := camera.global_position.distance_to(at) * range_scale
 	var font := get_theme_default_font()
 	var middle := size / 2.0
-	var text := "DEFENDER  %d" % roundi(range_units)
+	var text := "DEFENDER  " + ViewRules.range_text(range_units * 2.0) # the readout is halved: twice it is the orbit's units
 	if camera.is_position_behind(at):
 		var away := (camera.global_transform.basis.inverse() * (at - camera.global_position))
 		_edge_arrow(Vector2(away.x, -away.y), text, font)
 		return
 	var screen := camera.unproject_position(at)
 	if screen.x > 40.0 and screen.y > 40.0 and screen.x < size.x - 40.0 and screen.y < size.y - 40.0:
-		var half := 22.0
+		var half := ViewRules.bracket_half(
+				ViewRules.hull_px(target_length, camera.global_position.distance_to(at), camera.fov, size.y))
 		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			var c: Vector2 = screen + corner * half
 			draw_line(c, c - Vector2(corner.x * 9.0, 0.0), TARGET, 2.0)
