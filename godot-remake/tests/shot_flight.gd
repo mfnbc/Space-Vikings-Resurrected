@@ -1,7 +1,8 @@
 extends SceneTree
 ## Saves a screenshot of the flight window itself (not the radar) with a defender bracket in view.
 ## Run with:
-##   WLR_BACKENDS=headless WLR_RENDERER=pixman cage -- godot --display-driver wayland --path . --script res://tests/shot_flight.gd -- /tmp/flight.png
+##   WLR_BACKENDS=headless WLR_RENDERER=pixman cage -- godot --display-driver wayland \
+##     --path . --script res://tests/shot_flight.gd -- /tmp/flight.png
 ## A real picture needs a display; headless gives no image.
 
 const FLIGHT := "res://scenes/native_flight.tscn"
