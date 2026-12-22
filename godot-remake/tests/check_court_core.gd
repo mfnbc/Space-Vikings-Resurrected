@@ -1,10 +1,11 @@
 extends Node
 ## Holds scripts/core/court_core.gd: each action's outcome worked by hand, what must be true of every history (shares stay
-## whole, a refused round changes nothing, the same seed and choices play the same), and that the chance on the menu is
-## the chance rolled.
+## whole, money is neither made nor lost, a refused round changes nothing, the same seed and choices play the same), that
+## the chance told is the chance rolled, and that nobody is shown the secrets of others.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/check_court_core.tscn
 
+const CourtBots = preload("res://scripts/core/court_bots.gd")
 const CourtCore = preload("res://scripts/core/court_core.gd")
 const GovernmentRules = preload("res://scripts/rules/government_rules.gd")
 
@@ -15,6 +16,7 @@ const SEEDS := 40
 const ROLLS := 4000
 const ERRORS := 4.0
 const ALL_QUIET: Array[String] = ["quiet", "quiet", "quiet", "quiet"]
+const NOBODY := CourtCore.NOBODY
 
 var _bad := 0
 var _checked := 0
@@ -26,14 +28,22 @@ func _ready() -> void:
 	_war()
 	_court()
 	_strikes()
+	_backers()
+	_unled_and_absent()
 	_office()
 	_clashes()
 	_round_by_hand()
+	_orders()
+	_payments()
+	_land()
+	_promises()
+	_secrets()
 	_refusals()
 	_same_seed()
 	_histories()
 	_chances()
 	_bots()
+	_paying_bots()
 	print("court core: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -62,20 +72,25 @@ func _figurehead() -> Dictionary:
 	return {"holder": 0, "prestige": 1.0, "actors": actors}
 
 
-func _core(from: int, government: Dictionary = {}, threat: float = CourtCore.THREAT) -> CourtCore:
+func _core(from: int, government: Dictionary = {}, threat: float = CourtCore.THREAT, land: float = 0.0) -> CourtCore:
 	var core := CourtCore.new()
-	core.setup(from, threat)
+	core.setup(from, threat, land)
 	if not government.is_empty():
 		core.state.government = government
 	return core
 
 
-func _shares(what: String, government: Dictionary, kind: String, want: Array[float]) -> void:
+## A round of these actions, with everybody backing nobody if it is not told.
+func _play(core: CourtCore, ids: Array, backs: Array = [NOBODY, NOBODY, NOBODY, NOBODY]) -> Array[Dictionary]:
+	return core.apply_round(range(ids.size()).map(func(seat: int) -> Dictionary: return {"action": ids[seat], "backs": backs[seat % CourtCore.SEATS]}))
+
+
+func _shares(what: String, government: Dictionary, kind: String, want: Array) -> void:
 	for i in want.size():
 		_near("%s: %s of %d" % [what, kind, i], government.actors[i][kind], want[i], HAND)
 
 
-func _all_shares(what: String, government: Dictionary, want: Array[float]) -> void:
+func _all_shares(what: String, government: Dictionary, want: Array) -> void:
 	for kind in GovernmentRules.KINDS:
 		_shares(what, government, kind, want)
 
@@ -146,28 +161,74 @@ func _court() -> void:
 
 
 func _strikes() -> void:
-	# power 0.5 is a third of the way from a quarter to 1: 0.2 + 0.3 / 3 against 0.5
-	_near("strike at the great", CourtCore.strike_chance(_figurehead(), 2, 1, 0.2), 0.375, HAND)
-	_near("strike at the small: nobody joins", CourtCore.strike_chance(_figurehead(), 1, 2, 0.2), 0.7143, HAND)
-	var government := _figurehead()
-	CourtCore.end_strikes(government, [{"seat": 2, "target": 1, "won": true}])
-	_all_shares("strike won", government, [0.1, 0.375, 0.325, 0.2])
-	government = _figurehead()
-	CourtCore.end_strikes(government, [{"seat": 2, "target": 1, "won": false}])
+	# 0.5 stands 0.3 clear of 0.2, so three fifths of the 0.3 of the others join: 0.38 against 0.5
+	_near("strike at who stands clear", CourtCore.strike_chance(_figurehead(), 2, 1, 0.2), 0.4318, HAND)
+	# 0.1 + 0.6 * 0.4 against 0.5
+	_near("the holder at the ruler", CourtCore.strike_chance(_figurehead(), 0, 1, 0.2), 0.4048, HAND)
+	_near("strike at who does not stand clear", CourtCore.strike_chance(_figurehead(), 1, 2, 0.2), 0.7143, HAND)
+	var won: Array[Dictionary] = [{"seat": 2, "target": 1, "won": true}]
+	var lost: Array[Dictionary] = [{"seat": 2, "target": 1, "won": false}]
+	_all_shares("strike won", _struck(won), [0.1, 0.375, 0.325, 0.2])
 	# 0.05 over 0.1, 0.5 and 0.2
-	_all_shares("strike lost", government, [0.10625, 0.53125, 0.15, 0.2125])
+	_all_shares("strike lost", _struck(lost), [0.10625, 0.53125, 0.15, 0.2125])
+	# 0.4 of the one and 0.6 of the other
+	_all_shares("what is expected of a strike", _struck([{"seat": 2, "target": 1, "won": 0.4}]), [0.10375, 0.46875, 0.22, 0.2075])
 	var strikes: Array[Dictionary] = [
 		{"seat": 0, "target": 1, "won": true}, {"seat": 1, "target": 2, "won": false}, {"seat": 2, "target": 1, "won": true},
 		{"seat": 3, "target": 1, "won": true},
 	]
-	government = _figurehead()
-	CourtCore.end_strikes(government, strikes)
-	# 1 loses three quarters to them and the last to his own failure, 0.125 over 0.1, 0.2 and 0.2
-	_all_shares("all strike", government, [0.25, 0.0, 0.375, 0.375])
+	# 1 loses three quarters to them, and to his own failure 0.125 over 0.1, 0.2 and 0.2
+	_all_shares("all strike", _struck(strikes), [0.25, 0.0, 0.375, 0.375])
 	strikes.reverse()
-	var reversed := _figurehead()
-	CourtCore.end_strikes(reversed, strikes)
-	_all_shares("strikes have no order", reversed, [0.25, 0.0, 0.375, 0.375])
+	_all_shares("strikes have no order", _struck(strikes), [0.25, 0.0, 0.375, 0.375])
+
+
+func _struck(strikes: Array[Dictionary]) -> Dictionary:
+	var government := _figurehead()
+	CourtCore.end_strikes(government, strikes)
+	return government
+
+
+## A strike of 2 at 1, with 0 and 3 behind whom they like.
+func _backers() -> void:
+	var by_hand: Array = [
+		# 0 behind the striker with 0.1 and 3 behind the target with 0.2: 0.3 against 0.7
+		[[2, NOBODY, NOBODY, 1], 0.3, [0], [3]],
+		# 3 behind the striker, and 0 joins with three fifths: 0.46 against 0.5
+		[[NOBODY, NOBODY, NOBODY, 2], 0.46 / 0.96, [3], []],
+		# 0 behind the target, and 3 joins with three fifths: 0.32 against 0.6
+		[[1, NOBODY, NOBODY, NOBODY], 0.32 / 0.92, [], [0]],
+		[[2, 2, 1, 2], 0.5, [0, 3], []],
+		[[1, 2, 1, 1], 0.2, [], [0, 3]],
+		# who backs a bystander backs neither, and what the two in the strike back is nothing
+		[[3, 2, 1, 0], 0.38 / 0.88, [], []],
+	]
+	var strike := CourtCore.find(_core(1, _figurehead()).legal_actions(2), "strike:1")
+	_near("the worst case on the menu", strike.worst, 0.2)
+	_near("the best case on the menu", strike.best, 0.5)
+	for case: Array in by_hand:
+		_near("backed by %s" % [case[0]], CourtCore.strike_chance(_figurehead(), 2, 1, 0.2, case[0]), case[1])
+		var won := 0
+		var swung := 0
+		for from in ROLLS:
+			var event := _event(_play(_core(from, _figurehead(), 0.0), ["quiet", "quiet", "strike:1", "quiet"], case[0]), "strike")
+			won += int(event.won)
+			swung += int(event.swung)
+			if from < SEEDS:
+				var alone := _event(_play(_core(from, _figurehead(), 0.0), ["quiet", "quiet", "strike:1", "quiet"]), "strike")
+				_is("seed %d: swung if it ends otherwise alone" % from, event.swung == (event.won != alone.won))
+				_near("the event has the real chance", event.chance, case[1])
+				_is("the event names the backers", event.backers == case[2] and event.defenders == case[3])
+		_often("backed by %s" % [case[0]], won, ROLLS, case[1])
+		_often("swung by %s" % [case[0]], swung, ROLLS, absf(case[1] - strike.chance))
+
+
+## A war nobody offered to lead, and who is away from court when none came.
+func _unled_and_absent() -> void:
+	_is("the strongest but the holder leads", _event(_play(_core(1, _figurehead(), 1.0), ALL_QUIET), "war").seat == 1)
+	for threat: float in [0.0, 1.0]:
+		var away: Array = _event(_play(_core(1, {}, threat), ["court", "lead", "quiet", "quiet"]), "court").away
+		_is("away at threat %.0f" % threat, away == ([] if threat == 0.0 else [1]))
 
 
 ## The office moves through a whole round, with the shares taken from GovernmentRules and drifted as it does.
@@ -175,22 +236,26 @@ func _office() -> void:
 	_near("assert on the menu", CourtCore.find(_core(1, _figurehead()).legal_actions(0), "assert").chance, 0.5, HAND)
 	# 0.5 / (0.5 + 0.1 + 0.8 * 0.4)
 	_near("usurp on the menu", CourtCore.find(_core(1, _figurehead()).legal_actions(1), "usurp").chance, 0.5435, HAND)
-	var core := _core(1, _figurehead(), 0.0)
-	var events := core.apply_round(["quiet", "replace", "quiet", "quiet"])
-	_is("replaced", _event(events, "replace") == {"type": "replace", "seat": 1, "target": 0})
-	var want := _figurehead()
-	GovernmentRules.end_assertion(want, 1, false)
-	_near("replaced: before drift", want.actors[1].revenue, 0.55)
-	GovernmentRules.drift(want)
-	GovernmentRules.grow_used(want, 0.0)
-	_is("replaced: as after a lost assertion", core.state.government == want)
+	var replaced := _core(1, _figurehead(), 0.0)
+	var told := _play(replaced, ["quiet", "replace", "quiet", "quiet"])
+	_is("replaced", _event(told, "replace") == {"type": "replace", "seat": 1, "target": 0})
+	var after := _figurehead()
+	CourtCore.end_replacement(after)
+	_all_shares("replaced: he keeps the shares", after, [0.1, 0.5, 0.2, 0.2])
+	_near("replaced: claim", after.actors[0].claim, 0.4)
+	_near("replaced: prestige", after.prestige, 0.8)
+	GovernmentRules.drift(after)
+	GovernmentRules.grow_used(after, 0.0)
+	_is("replaced: the round does the same", replaced.state.government == after)
 	# claim 0.403 and prestige 0.803 lend 0.6427, so a surplus of 0.8213
-	_near("replaced: income", _event(events, "income").earned[1], want.actors[1].revenue * 0.8213, HAND)
+	_near("replaced: income", _event(told, "income").earned[1], after.actors[1].revenue * 0.8213, HAND)
+	var core: CourtCore
+	var want: Dictionary
 	for kind: String in ["assert", "usurp"]:
 		var seen := {}
 		for from in SEEDS:
 			core = _core(from, _figurehead(), 0.0)
-			var event := _event(core.apply_round(["assert", "quiet", "quiet", "quiet"] if kind == "assert" else ["quiet", "usurp", "quiet", "quiet"]), kind)
+			var event := _event(_play(core, ["assert", "quiet", "quiet", "quiet"] if kind == "assert" else ["quiet", "usurp", "quiet", "quiet"]), kind)
 			seen[event.won] = true
 			want = _figurehead()
 			if kind == "assert":
@@ -208,7 +273,7 @@ func _clashes() -> void:
 	for from in SEEDS:
 		for move: String in ["usurp", "replace"]:
 			var core := _core(from, _figurehead(), 0.0)
-			var events := core.apply_round(["assert", move, "quiet", "quiet"])
+			var events := _play(core, ["assert", move, "quiet", "quiet"])
 			var won: bool = _event(events, "assert").won
 			var stopped := won or move == "replace"
 			_is("seed %d: %s after an assertion" % [from, move], _event(events, "void").is_empty() != stopped)
@@ -221,17 +286,156 @@ func _clashes() -> void:
 ## The opening round with nobody moving and no war, and what each action costs.
 func _round_by_hand() -> void:
 	var core := _core(1, {}, 0.0)
-	var events := core.apply_round(ALL_QUIET)
-	_is("a quiet round has only income", events.size() == 1)
+	var events := _play(core, ALL_QUIET)
+	_is("a quiet round has only income and payments", events.size() == 2)
 	# 0.97 * 0.7 + 0.03 * (0.98 * 0.5 + 0.005), at a full surplus
 	_near("the holder's income", events[0].earned[0], 0.69385)
 	_near("the holder's treasury", core.state.treasury[0], 0.79385)
 	core = _core(1, {}, 0.0)
-	events = core.apply_round(["lead", "court", "strike:0", "quiet"])
+	events = _play(core, ["lead", "court", "strike:0", "quiet"])
 	var paid: Array[float] = [0.02, 0.02, 0.05, 0.0]
 	for seat in CourtCore.SEATS:
 		_near("cost of seat %d" % seat, 0.1 + _event(events, "income").earned[seat] - core.state.treasury[seat], paid[seat])
-	_is("who courts and who is away", _event(events, "court") == {"type": "court", "seats": [1], "away": [0]})
+	_is("who courts and who is away in peace", _event(events, "court") == {"type": "court", "seats": [1], "away": []})
+
+
+func _pays(to: int, pay: float) -> Array:
+	var pays := [0.0, 0.0, 0.0, 0.0]
+	pays[to] = pay
+	return pays
+
+
+func _orders() -> void:
+	var core := _core(1, _figurehead(), 0.0)
+	_is("orders are taken", core.give_orders([{"pays": _pays(1, 0.01), "works": 0.02}, {}, {}, {}]).is_empty())
+	_play(core, ALL_QUIET)
+	_is("what is left out stays", core.give_orders([{"works": 0.03}, {}, {}, {}]).is_empty() and core.state.pays[0][1] == 0.01)
+	_is("the last word on works counts", core.state.works[0] == 0.03)
+	core.state.treasury[0] = 0.15
+	var before := core.state.duplicate(true)
+	var refused: Array = [
+		{"pays": [0.1, 0.0, 0.0, 0.0]}, {"pays": _pays(1, -0.1)}, {"pays": _pays(1, NAN)}, {"pays": [0.0]}, {"works": -1.0}, {"works": INF},
+		{"deal": {"to": 0, "target": 1, "pay": 0.1}}, {"deal": {"to": 1, "target": 1, "pay": 0.1}}, {"deal": {"to": 1, "target": 0, "pay": 0.1}},
+		{"deal": {"to": 1, "target": 2, "pay": 0.0}}, {"deal": {"to": 1, "target": 2, "pay": 0.11}}, {"deal": {"to": 1, "target": 4, "pay": 0.1}},
+	]
+	for order: Dictionary in refused:
+		var events := core.give_orders([order, {"works": 0.5}, {}, {}])
+		_is("order %s is refused" % order, events.size() == 1 and events[0].type == "illegal" and core.state == before)
+	_is("three orders are refused", core.give_orders([{}, {}, {}])[0].type == "illegal")
+	_is("what is left after a strike can be offered", core.give_orders([{"deal": {"to": 1, "target": 2, "pay": 0.09}}, {}, {}, {}]).is_empty())
+	_play(core, ALL_QUIET)
+	_is("a deal is for one round", core.state.deal[0].is_empty() and core.state.asked[0].to == 1)
+
+
+## 0 has 0.1 in the treasury and orders 0.3 and 0.1; 1 pays 2 as he ordered.
+func _payments() -> void:
+	var core := _core(1, _figurehead(), 0.0)
+	core.give_orders([{"pays": _pays(1, 0.3), "works": 0.1}, {"pays": _pays(2, 0.05)}, {}, {}])
+	core.state.treasury = [0.0, 0.1, 0.0, 0.0]
+	core.state.government.actors[0].revenue = 0.0
+	core.state.government.actors[1].revenue = 0.6
+	var events := _play(core, ALL_QUIET)
+	var earned: Array = _event(events, "income").earned
+	var paid := _event(events, "payments")
+	_is("who falls short is told", paid.short == [true, false, false, false])
+	_near("the payment shrinks in proportion", paid.paid[0][1], 0.75 * earned[0])
+	_near("and so do the works", paid.works[0], 0.25 * earned[0])
+	_near("nothing is left", core.state.treasury[0], 0.0)
+	_near("the payer pays and is paid", core.state.treasury[1], 0.1 + earned[1] - 0.05 + 0.75 * earned[0])
+	_near("the receiver has it", core.state.treasury[2], earned[2] + 0.05)
+	_near("the receiver sees what was ordered", core.view(1).gets[0], 0.3)
+	_near("and what came", core.view(1).got[0], 0.75 * earned[0])
+	_near("a bystander sees nothing", core.view(3).got.max() + core.view(3).gets.max(), 0.0)
+
+
+func _land() -> void:
+	_near("the whole pool on belts", CourtCore.pool(_figurehead(), 0.0, 0.4), 1.0)
+	_near("the whole pool on a neglected planet", CourtCore.pool(_figurehead(), 1.0, 0.4), 0.4)
+	_near("half and half", CourtCore.pool(_figurehead(), 0.5, 0.4), 0.7)
+	_near("productivity of 0.1 in works", CourtCore.productivity_for(0.1), 0.7)
+	_near("productivity has a top", CourtCore.productivity_for(1.0), 1.0)
+	var core := _core(1, _figurehead(), 0.0, 1.0)
+	core.give_orders([{"works": 0.05}, {"works": 0.05}, {}, {}])
+	_near("the opening round pays in full", _sum(_event(_play(core, ALL_QUIET), "income").earned), 1.0)
+	# 5% of the way from 1 to 0.7
+	_near("productivity moves", core.state.productivity, 0.985)
+	_near("and the next round pays less", _sum(_event(_play(core, ALL_QUIET), "income").earned), 0.985)
+
+
+func _promises() -> void:
+	var seen := {}
+	for from in SEEDS:
+		for kept: bool in [true, false]:
+			var core := _core(from, _figurehead(), 0.0)
+			core.state.treasury = [1.0, 1.0, 1.0, 1.0]
+			core.give_orders([{}, {}, {"deal": {"to": 3, "target": 1, "pay": 0.4}, "pays": _pays(0, 5.0)}, {}])
+			_is("the offer is shown to whom it is made", core.view(3).offers == [{"from": 2, "target": 1, "pay": 0.4}])
+			var events := _play(core, ["quiet", "quiet", "strike:1", "quiet"], [NOBODY, NOBODY, NOBODY, 2])
+			var won: bool = _event(events, "strike").won
+			_is("he owes if he won", core.state.owed.size() == int(won))
+			if not won:
+				_is("and else the round is over", core.state.round == 1 and _event(events, "promise").is_empty())
+				continue
+			var before: Array = core.state.treasury.duplicate()
+			_is("the round waits", core.state.round == 0 and _play(core, ALL_QUIET)[0].type == "illegal")
+			_is("and takes no orders", core.give_orders([{}, {}, {}, {}])[0].type == "illegal")
+			_is("nor half an answer", core.settle([])[0].type == "illegal")
+			events = core.settle([kept])
+			seen[kept] = true
+			_is("the round is over", core.state.round == 1 and core.state.owed.is_empty())
+			_is("a word is told to the two", not _event(CourtCore.told(events, 3), "promise").is_empty())
+			_is("and to the others if broken", _event(CourtCore.told(events, 0), "promise").is_empty() == kept)
+			_near("the helper is paid or not", core.state.treasury[3] - before[3], 0.4 if kept else 0.0)
+			# He ordered more than he has, so what he does not pay for the deal goes to 0.
+			_near("the deal goes before the standing payments", core.state.treasury[0] - before[0], before[2] - (0.4 if kept else 0.0))
+			_near("trust", core.state.trust[2], 1.0 if kept else 0.75)
+			_play(core, ALL_QUIET)
+			_near("trust comes back slowly", core.state.trust[2], 1.0 if kept else 0.76)
+	_is("a promise kept and one broken seen", seen.size() == 2)
+	for helper: Array in [[NOBODY, 1], [2, 0]]:
+		var core := _core(1, _figurehead(), 0.0)
+		core.state.treasury[2] = 1.0
+		core.give_orders([{}, {}, {"deal": {"to": 3, "target": 1, "pay": 0.4}}, {}])
+		for from in SEEDS:
+			core.rng.seed = from
+			core.state.round = 0
+			core.state.deal[2] = {"to": 3, "target": 1, "pay": 0.4}
+			core.state.treasury[2] = 1.0
+			_play(core, ["quiet", "quiet", "strike:%d" % helper[1], "quiet"], [NOBODY, NOBODY, NOBODY, helper[0]])
+			_is("nothing is owed to who did not help, or for another strike", core.state.owed.is_empty())
+
+
+## Two histories that differ only in what 0 and 1 do in secret look the same to 2 and 3, round after round. The treasuries
+## are full, as a payment that falls short may show in the public works.
+func _secrets() -> void:
+	var one := _core(5, _figurehead(), 0.2, 0.5)
+	var other := _core(5, _figurehead(), 0.2, 0.5)
+	for core: CourtCore in [one, other]:
+		core.state.treasury = [100.0, 100.0, 1.0, 1.0]
+	other.state.treasury[0] = 50.0
+	for i in 10:
+		one.give_orders([{"pays": _pays(1, 0.3), "works": 0.1, "deal": {"to": 1, "target": 2, "pay": 0.2}}, {}, {"works": 0.01}, {}])
+		other.give_orders([{"pays": _pays(1, 0.0), "works": 0.1}, {"pays": _pays(0, 0.7), "deal": {"to": 0, "target": 3, "pay": 0.1}}, {"works": 0.01}, {}])
+		var differs := one.view(1) != other.view(1) and one.view(0) != other.view(0)
+		_is("round %d: the two can tell" % i, differs)
+		var told: Array = []
+		for core: CourtCore in [one, other]:
+			var known := [core.view(2), core.view(3), core.legal_actions(0), core.legal_actions(1), core.legal_actions(2), core.legal_actions(3)]
+			var events := _play(core, ["quiet", "court", "strike:0", "lead"], [1, NOBODY, NOBODY, 2])
+			known.append_array([CourtCore.told(events, 2), CourtCore.told(events, 3)])
+			told.append(known)
+		_is("round %d: the others cannot" % i, told[0] == told[1])
+	# Whom a seat backs is in no view before the round is played, as it is only told with the actions.
+	var core := _core(3, _figurehead(), 0.0)
+	core.state.treasury = [1.0, 1.0, 1.0, 1.0]
+	core.give_orders([{"deal": {"to": 1, "target": 2, "pay": 0.5}, "pays": _pays(3, 0.123)}, {}, {}, {}])
+	_is("the target does not see the deal", core.view(2).offers.is_empty() and not str(core.view(2)).contains("0.123"))
+	_is("a kept word is not told to others", CourtCore.told([{"type": "promise", "seat": 0, "to": 1, "pay": 0.5, "kept": true}], 2).is_empty())
+	_is("nor the price of a broken one", not CourtCore.told([{"type": "promise", "seat": 0, "to": 1, "pay": 0.5, "kept": false}], 2)[0].has("pay"))
+
+
+func _sum(numbers: Array) -> float:
+	return numbers.reduce(func(sum: float, number: float) -> float: return sum + number, 0.0)
 
 
 func _refusals() -> void:
@@ -245,19 +449,40 @@ func _refusals() -> void:
 		["quiet", "quiet", "quiet", "quiet", "quiet"],
 	]
 	for choices: Array in refused:
-		var events := core.apply_round(choices)
+		var events := _play(core, choices)
 		_is("%s is refused" % [choices], events.size() == 1 and events[0].type == "illegal")
 		_is("%s changes nothing" % [choices], core.state == before and core.rng.state == dice)
+	for backs: int in [0, 4, -2]:
+		_is("0 cannot back %d" % backs, _play(core, ALL_QUIET, [backs, NOBODY, NOBODY, NOBODY])[0].type == "illegal" and core.state == before)
 	core.state.round = CourtCore.ROUNDS
-	_is("nothing is legal when it is over", core.apply_round(ALL_QUIET)[0].type == "illegal")
+	_is("nothing is legal when it is over", _play(core, ALL_QUIET)[0].type == "illegal")
 
 
-func _any(core: CourtCore, dice: RandomNumberGenerator) -> Array[String]:
-	var choices: Array[String] = []
+## A round of anything legal, with orders and backing. Returns its events.
+func _any(core: CourtCore, dice: RandomNumberGenerator) -> Array[Dictionary]:
+	var orders := []
+	for seat in CourtCore.SEATS:
+		var others := range(CourtCore.SEATS).filter(func(i: int) -> bool: return i != seat)
+		var order := {}
+		if dice.randf() < 0.2:
+			order.pays = _pays(others[dice.randi() % 3], dice.randf() * 0.5)
+			order.works = dice.randf() * 0.2
+		var most := CourtCore.most_to_offer(core.state.treasury[seat])
+		if most > 0.0:
+			order.deal = {"to": others[dice.randi() % 3], "pay": most}
+			others.erase(order.deal.to)
+			order.deal.target = others[dice.randi() % 2]
+		orders.append(order)
+	var events := core.give_orders(orders)
+	var choices := []
 	for seat in CourtCore.SEATS:
 		var menu := core.legal_actions(seat)
-		choices.append(menu[dice.randi() % menu.size()].id)
-	return choices
+		var backs := dice.randi() % CourtCore.SEATS
+		choices.append({"action": menu[dice.randi() % menu.size()].id, "backs": NOBODY if backs == seat else backs})
+	events.append_array(core.apply_round(choices))
+	if not core.state.owed.is_empty():
+		events.append_array(core.settle(core.state.owed.map(func(_owed: Dictionary) -> bool: return dice.randf() < 0.5)))
+	return events
 
 
 func _same_seed() -> void:
@@ -274,7 +499,7 @@ func _story(from: int, choosing: int) -> Array:
 	dice.seed = choosing
 	var story := []
 	while not core.is_over():
-		var events := core.apply_round(_any(core, dice))
+		var events := _any(core, dice)
 		story.append([events, core.state.duplicate(true)])
 	return story
 
@@ -282,14 +507,25 @@ func _story(from: int, choosing: int) -> Array:
 func _histories() -> void:
 	var seen := {}
 	for from in SEEDS:
-		var core := _core(from, _figurehead() if from % 2 == 0 else {}, 0.5)
+		var core := _core(from, _figurehead() if from % 2 == 0 else {}, 0.5, from / (SEEDS - 1.0))
 		var dice := RandomNumberGenerator.new()
 		dice.seed = from
 		while not core.is_over():
-			for event in core.apply_round(_any(core, dice)):
+			var had := _sum(core.state.treasury)
+			var productivity: float = core.state.productivity
+			var played: int = core.state.round
+			for event in _any(core, dice):
 				seen[event.type] = true
+				if event.type == "income":
+					had += _sum(event.earned)
+				elif event.type == "payments":
+					had -= _sum(event.works)
+			had -= _sum(core.state.last.map(func(id: String) -> float: return CourtCore.COST[id.get_slice(":", 0)]))
+			_near("seed %d: income in, costs and works out, no more" % from, _sum(core.state.treasury), had)
+			_is("the round is counted once", core.state.round == played + 1)
+			_is("productivity moves at most a twentieth", absf(core.state.productivity - productivity) <= 0.05 * 0.6 + 1e-9)
 			_whole("seed %d, round %d" % [from, core.state.round], core)
-	for type: String in ["offer", "war", "court", "strike", "assert", "usurp", "replace", "void", "income"]:
+	for type: String in ["offer", "war", "court", "strike", "assert", "usurp", "replace", "void", "income", "promise", "payments"]:
 		_is("some history has %s" % type, seen.has(type))
 	_is("no menu choice is refused", not seen.has("illegal"))
 
@@ -305,34 +541,38 @@ func _whole(what: String, core: CourtCore) -> void:
 		_near("%s: %s sums to 1" % [what, kind], total, 1.0)
 	for actor: Dictionary in government.actors:
 		in_range = in_range and actor.claim >= 0.0 and actor.claim <= 1.0
+	for trust: float in core.state.trust:
+		in_range = in_range and trust >= 0.0 and trust <= 1.0
+	in_range = in_range and core.state.productivity >= CourtCore.NEGLECTED - 1e-9 and core.state.productivity <= 1.0
 	for treasury: float in core.state.treasury:
 		in_range = in_range and treasury >= 0.0
 	_is("%s: all in range" % what, in_range)
 
 
-## Every chance on the menus of the hand-worked state, against how often it comes true. Seat 3 courts and seat 2 strikes
-## as well, so the choices of the others are seen not to change a chance.
+## Every chance on the menus of the hand-worked state, against how often it comes true. Seat 3 courts and seat 2 strikes as
+## well, so the choices of the others are seen not to change a chance.
 func _chances() -> void:
 	for move: Array in [[0, "assert"], [1, "usurp"], [1, "strike:2"], [2, "strike:1"], [0, "strike:1"]]:
 		var seat: int = move[0]
+		var what := "%s of %d" % [move[1], seat]
 		var shown: float = CourtCore.find(_core(0, _figurehead()).legal_actions(seat), move[1]).chance
 		var choices: Array[String] = ["quiet", "quiet", "strike:1", "court"]
 		choices[seat] = move[1]
 		var won := 0
 		var as_shown := true
 		for from in ROLLS:
-			for event in _core(from, _figurehead()).apply_round(choices):
+			for event in _play(_core(from, _figurehead()), choices):
 				if event.type == String(move[1]).get_slice(":", 0) and event.seat == seat:
 					won += int(event.won)
 					as_shown = as_shown and event.chance == shown
-		_is("%s of %d: the event has the menu's chance" % [move[1], seat], as_shown)
-		_often("%s of %d" % [move[1], seat], won, ROLLS, shown)
+		_is("%s: with nobody backing, the event has the menu's chance" % what, as_shown)
+		_often(what, won, ROLLS, shown)
 	var wars := 0
 	var victories := 0
 	var falls := 0
 	var lead := CourtCore.find(_core(0).legal_actions(0), "lead")
 	for from in ROLLS:
-		var war := _event(_core(from).apply_round(["lead", "quiet", "quiet", "quiet"]), "war")
+		var war := _event(_play(_core(from), ["lead", "quiet", "quiet", "quiet"]), "war")
 		if not war.is_empty():
 			wars += 1
 			victories += int(war.won)
@@ -346,28 +586,76 @@ func _often(what: String, times: int, of: int, chance: float) -> void:
 	_near("%s: as often as shown" % what, float(times) / of, chance, ERRORS * sqrt(chance * (1.0 - chance) / of))
 
 
+func _pick(core: CourtCore, style: String, seat: int, forbidden: String = "") -> String:
+	return CourtBots.choose(style, core.view(seat), core.legal_actions(seat), forbidden).action
+
+
 func _bots() -> void:
 	var start := _core(1)
 	var opening := {"soldier": "lead", "courtier": "court", "quiet": "quiet", "usurper": "lead", "balancer": "court"}
 	for style: String in opening:
-		_is("%s opens with %s" % [style, opening[style]], start.policy(style, 1) == opening[style])
-	_is("a usurper usurps at 0.54", _core(1, _figurehead()).policy("usurper", 1) == "usurp")
+		_is("%s opens with %s" % [style, opening[style]], _pick(start, style, 1) == opening[style])
+	_is("a usurper usurps at 0.54", _pick(_core(1, _figurehead()), "usurper", 1) == "usurp")
 	var weak := _figurehead()
 	weak.actors[1].force = 0.3
 	weak.actors[2].force = 0.4
 	# (0.4 + 0.3 * joining) against 0.3
-	_is("a balancer strikes the ruler when he can", _core(1, weak).policy("balancer", 2) == "strike:1")
-	_is("a balancer who rules courts", _core(1, weak).policy("balancer", 1) == "court")
-	for style in CourtCore.STYLES:
-		var core := _core(2)
+	_is("a balancer strikes the ruler when he can", _pick(_core(1, weak), "balancer", 2) == "strike:1")
+	_is("a balancer who rules courts", _pick(_core(1, weak), "balancer", 1) == "court")
+	var schemer := _core(1, _figurehead())
+	for kind: String in CourtCore.COST:
+		var picked := _pick(schemer, "schemer", 2, kind).get_slice(":", 0)
+		_is("a schemer does not pick a forbidden %s" % kind, picked != kind)
+	schemer.state.treasury[2] = 0.0
+	_is("but is quiet if nothing else is left", _pick(schemer, "schemer", 2, "quiet") == "quiet")
+	for style in CourtBots.STYLES:
+		for land: float in [0.0, 1.0]:
+			_plays_by_the_rules(style, _core(2, {}, 0.2, land))
+
+
+## Four bots of a style play a game. They are only given copies, and orders and choices must be legal.
+func _plays_by_the_rules(style: String, core: CourtCore) -> void:
+	var legal := true
+	while not core.is_over():
+		var before := core.state.duplicate(true)
 		var dice := core.rng.state
-		var legal := true
-		while not core.is_over():
-			var choices: Array[String] = []
-			for seat in CourtCore.SEATS:
-				var before := core.state.duplicate(true)
-				choices.append(core.policy(style, seat))
-				legal = legal and core.state == before and core.rng.state == dice
-			legal = legal and core.apply_round(choices)[0].type != "illegal"
-			dice = core.rng.state
-		_is("%s plays by the rules and touches nothing" % style, legal)
+		var orders := range(CourtCore.SEATS).map(func(seat: int) -> Dictionary: return CourtBots.orders(style, core.view(seat)))
+		legal = legal and core.state == before and core.give_orders(orders).is_empty()
+		before = core.state.duplicate(true)
+		var choices := range(CourtCore.SEATS).map(func(seat: int) -> Dictionary:
+			return CourtBots.choose(style, core.view(seat), core.legal_actions(seat)))
+		legal = legal and core.state == before and core.rng.state == dice and core.apply_round(choices)[0].type != "illegal"
+		if not core.state.owed.is_empty():
+			core.settle(core.state.owed.map(func(owed: Dictionary) -> bool: return CourtBots.keeps(core.view(owed.seat))))
+	_is("%s plays by the rules and touches nothing" % style, legal)
+
+
+func _paying_bots() -> void:
+	var core := _core(1)
+	# The opening holder has just half of the force, and needs one more; a rival has 0.1 of the pool, and with 1 behind him
+	# and 3 joining as far as the holder stands clear (0.7244 of power over 0.0919, so in full) even odds against him.
+	var pays: Array = CourtBots.orders("narrow", core.view(0)).pays
+	_is("narrow pays one key", pays[1] > 0.0 and pays[2] + pays[3] == 0.0)
+	_near("as much as a rival could, and a little more", pays[1], 1.05 * 0.1 * 0.5)
+	_is("narrow pays nobody when he is not first", CourtBots.orders("narrow", core.view(1)).pays.max() == 0.0)
+	core.state.last[1] = "strike:0"
+	pays = CourtBots.orders("narrow", core.view(0)).pays
+	_is("nor a man who struck at him", pays[1] == 0.0 and pays[2] > 0.0)
+	var wide := CourtBots.orders("wide", core.view(0))
+	_is("wide pays all", wide.pays[1] > 0.0 and wide.pays[1] == wide.pays[2] and wide.pays[2] == wide.pays[3])
+	_near("wide pays for works", wide.works, 0.25 * 0.7)
+	_is("wide pays nothing when he is not first", CourtBots.orders("wide", core.view(1)).works == 0.0)
+	core = _core(1, _figurehead(), 0.2, 0.0)
+	core.state.treasury = [1.0, 1.0, 1.0, 1.0]
+	var backs := func() -> int: return CourtBots.choose("quiet", core.view(3), core.legal_actions(3)).backs
+	_is("a bot backs nobody for nothing", backs.call() == NOBODY)
+	core.give_orders([{"pays": _pays(3, 0.05)}, {}, {"deal": {"to": 3, "target": 1, "pay": 0.1}}, {}])
+	# 0.1 at the odds of 0.46 to 0.5 is 0.0479
+	_is("he backs who pays more", backs.call() == 0)
+	core.give_orders([{}, {}, {"deal": {"to": 3, "target": 1, "pay": 0.2}}, {}])
+	_is("or offers more", backs.call() == 2)
+	core.state.trust[2] = 0.5
+	_is("and is trusted", backs.call() == 0)
+	_is("a schemer keeps his word early", CourtBots.keeps(core.view(2)))
+	core.state.round = CourtCore.ROUNDS - 1
+	_is("and not in the last round", not CourtBots.keeps(core.view(2)))
