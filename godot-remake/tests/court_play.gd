@@ -22,11 +22,7 @@ const EXPLAINED := {
 	"back": "The seat you back has all your force if it strikes or is struck. It is free.",
 	"short": "A treasury that is too small pays the same part of everything it ordered.",
 	"trust": "A broken word costs 0.25 of trust, and 0.01 comes back a round. All see it.",
-	"posts": "The ruler says who holds a post. Who does not loses 5% of all he has a round.",
-	"spoils": "Who backs a strike that succeeds shares what it takes, by force.",
 }
-## Both rules on trial are played here.
-const RULES := {"spoils": true, "posts": true}
 
 const NEWLINE := 10
 
@@ -56,7 +52,7 @@ func _ready() -> void:
 
 ## The bots' styles are drawn from the seed too, but not from the core's own dice.
 func _start(from: int) -> void:
-	_core.setup(from, CourtCore.THREAT, CourtCore.LAND, RULES)
+	_core.setup(from)
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([from, "styles"])
 	for seat in CourtCore.SEATS:
@@ -125,7 +121,6 @@ func _ask_orders() -> Dictionary:
 			print("  b .05         pay B 0.05 a round; b 0 stops it")
 			print("  w .1          give 0.1 a round to public works")
 			print("  deal c b .2   C, back me if I strike B this round: 0.2 if it succeeds")
-			print("  out c, in c   take C's post, or give it back, if you rule; it stays so")
 			continue
 		var order := _read_orders(said)
 		if _left or order.wrong == "":
@@ -144,19 +139,6 @@ func _read_orders(said: String) -> Dictionary:
 	var order := {"wrong": ""}
 	var i := 0
 	while i < words.size():
-		if words[i] in ["out", "in"]:
-			var seat := _seat(words[i + 1]) if i + 1 < words.size() else -1
-			if seat < 0 or seat == _you:
-				order.wrong = "another seat must follow '%s'" % words[i]
-			elif GovernmentRules.ruler(view.government, view.threat) != _you:
-				order.wrong = "only the ruler decides who holds a post"
-			if order.wrong != "":
-				return order
-			if not order.has("posts"):
-				order.posts = view.posts
-			order.posts[seat] = words[i] == "in"
-			i += 2
-			continue
 		var to := _seat(words[i])
 		var numbers := 3 if words[i] == "deal" else 1
 		var amount := words[i + numbers] if i + numbers < words.size() else ""
@@ -196,7 +178,6 @@ func _ask_choice() -> Dictionary:
 		print("%2d %-41s %4.2f  %s" % [i + 1, menu[i].label, menu[i].cost, _odds(menu[i])])
 	var picked := _ask("Your action", 1, menu.size())
 	_explain("back")
-	_show_spoils()
 	while not _left:
 		var said := _line("Whom do you back? a letter, or Enter for nobody [q]")
 		if said == "" or _seat(said) >= 0 and _seat(said) != _you:
@@ -204,28 +185,6 @@ func _ask_choice() -> Dictionary:
 		if not _left:
 			print("That is no other seat.")
 	return {}
-
-
-## What backing each other seat may bring the player, for each it may strike at.
-func _show_spoils() -> void:
-	if _left:
-		return
-	_explain("spoils")
-	var view := _core.view(_you)
-	print("Your expected spoils, in revenue a round from then on, if only you back him:")
-	for striker in CourtCore.SEATS:
-		if striker == _you:
-			continue
-		var line := "  back %s:" % CourtCore.NAMES[striker]
-		var part := CourtCore.spoils(view.government, striker, [_you])[_you]
-		for target in CourtCore.SEATS:
-			if target in [_you, striker]:
-				continue
-			var backs := range(CourtCore.SEATS).map(func(seat: int) -> int: return striker if seat == _you else CourtCore.NOBODY)
-			var chance := CourtCore.strike_chance(view.government, striker, target, view.threat, backs)
-			var taken: float = CourtCore.STRUCK * view.government.actors[target].revenue * CourtCore.pool(view.government, view.land, view.productivity)
-			line += "   %.3f if he strikes %s (%.0f%%)" % [chance * part * taken, CourtCore.NAMES[target], 100.0 * chance]
-		print(line)
 
 
 func _ask_promise(owed: Dictionary) -> bool:
@@ -249,22 +208,20 @@ func _show() -> void:
 	var ruling := GovernmentRules.ruler(government, view.threat)
 	print("")
 	print("ROUND %d of %d   Your treasury: %.3f" % [view.round + 1, CourtCore.ROUNDS, view.treasury])
-	print("%-8s %6s %8s %6s %6s %6s %6s %5s %6s %8s" % ["", "force", "revenue", "appts", "power", "claim", "trust", "post", "works", "you pay"])
+	print("%-8s %6s %8s %6s %6s %6s %6s %6s %8s" % ["", "force", "revenue", "appts", "power", "claim", "trust", "works", "you pay"])
 	for seat in CourtCore.SEATS:
 		var actor: Dictionary = government.actors[seat]
-		print("%-8s %5.0f%% %7.0f%% %5.0f%% %5.0f%% %6.2f %6.2f %5s %6.3f %8s" % [
+		print("%-8s %5.0f%% %7.0f%% %5.0f%% %5.0f%% %6.2f %6.2f %6.3f %8s" % [
 			CourtCore.NAMES[seat] + (" (you)" if seat == _you else ""), 100.0 * actor.force, 100.0 * actor.revenue,
 			100.0 * actor.appointments, 100.0 * GovernmentRules.power(government, seat, view.threat), actor.claim, view.trust[seat],
-			"yes" if view.posts[seat] else "OUT", view.works[seat], "%.3f" % view.pays[seat] if seat != _you else "",
+			view.works[seat], "%.3f" % view.pays[seat] if seat != _you else "",
 		])
 	var office := "%s holds the office" % CourtCore.NAMES[government.holder]
 	office += " and rules." if ruling == government.holder else ", but %s rules." % CourtCore.NAMES[ruling]
 	print("%s Prestige %.2f. War comes in %.0f%% of rounds." % [office, government.prestige, 100.0 * view.threat])
 	print("Productivity of the planet %.2f, going to %.2f by the works now given." % [
-		view.productivity, CourtCore.productivity_for(view.works.reduce(func(sum: float, given: float) -> float: return sum + given, 0.0), view.posts)
+		view.productivity, CourtCore.productivity_for(view.works.reduce(func(sum: float, given: float) -> float: return sum + given, 0.0))
 	])
-	if ruling == _you or view.posts.has(false):
-		_explain("posts")
 	print("The seats share %.0f%% of full revenue: the rest is lost to that and to unrest." % [
 		100.0 * CourtCore.pool(government, view.land, view.productivity)
 	])
@@ -320,10 +277,6 @@ func _words(event: Dictionary) -> Array[String]:
 			return ["%s courted and won appointments%s." % [_names(event.seats), absent]]
 		"void":
 			return ["%s's move on the office came to nothing: the holder's was settled first." % CourtCore.NAMES[event.seat]]
-		"posts":
-			if event.out.is_empty():
-				return ["Everybody has a post again, as %s rules now." % CourtCore.NAMES[event.seat]]
-			return ["%s left %s without a post: each lost 5%% of all he had." % [CourtCore.NAMES[event.seat], _names(event.out)]]
 		"income":
 			return ["You were paid your share of revenue, %.3f." % event.earned[_you]]
 		"replace":
@@ -349,8 +302,7 @@ func _words_on_backing(strike: Dictionary) -> Array[String]:
 		sides.append("%s backed %s" % [_names(strike.defenders), CourtCore.NAMES[strike.target]])
 	if sides.is_empty():
 		return []
-	var shared := " They share what it took." if strike.won and not strike.backers.is_empty() and _core.state.rules.spoils else ""
-	return ["  %s.%s%s" % [", ".join(sides), " That decided it." if strike.swung else "", shared]]
+	return ["  %s.%s" % [", ".join(sides), " That decided it." if strike.swung else ""]]
 
 
 func _words_on_payments(event: Dictionary) -> Array[String]:

@@ -1,4 +1,4 @@
-extends RefCounted  # gdlint: ignore=max-public-methods
+extends RefCounted
 ## One shared government as a game for four seats, who take it by force, at court, or with money. No Node, no screen, no
 ## autoload; one seeded RandomNumberGenerator, so the same seed and the same choices give the same history. The government
 ## itself (power, claim, prestige, drift) is scripts/rules/government_rules.gd. Every constant is a first guess. The bots
@@ -8,19 +8,11 @@ extends RefCounted  # gdlint: ignore=max-public-methods
 ## 1. give_orders: what each seat pays each other seat and gives to public works every round until changed, and at most one
 ##    deal a seat, for this round: "back me if I strike X, and I pay you Y if it succeeds". No call, nothing new.
 ## 2. apply_round: one action a seat, and whom it backs. In order: costs are paid; war, if it comes; court; strikes; the
-##    figurehead's assertion; the ruler's usurpation or replacement; what the shut out lose; drift, the growing used, and
-##    income.
+##    figurehead's assertion; the ruler's usurpation or replacement; drift, the growing used, and income.
 ## 3. settle, only if somebody now owes for a deal: he pays or breaks his word. Then the standing payments and public works.
 ##
-## Two rules on trial, each switched on in setup() and off if it is not named:
-## - "spoils": who declared for a striker shares what his strike takes, the striker and they by their force. Who merely joins
-##   him (see strike_chance) gets nothing. The striker alone bears the loss of a failure.
-## - "posts": the ruler decides in his orders which other seats hold a post, until he decides again. A seat without one loses
-##   a part of all it has every round to those with one, and commands no war. The fewer hold posts, the less productive the
-##   people become. When somebody else comes to rule, everybody has a post again, and nobody loses anything in that round.
-##
 ## Who may know what: payments and deals are known to the two they concern, a treasury to its owner. Whom a seat backs is
-## known when the round is over, and public works, posts, trust and a broken word to all. A player or a bot is shown view(), his
+## known when the round is over, and public works, trust and a broken word to all. A player or a bot is shown view(), his
 ## legal_actions() and told(), never the state.
 ##
 ## How clashes end:
@@ -75,30 +67,23 @@ const LAND := 0.5
 const NEGLECTED := 0.4
 const WORKS_GAIN := 3.0
 const WORKS_PACE := 0.05
-## The part of each of its shares a seat without a post loses in a round, and the part of the productivity to come that is
-## lost with each such seat.
-const OUT_LOSS := 0.05
-const OUT_WASTE := 0.15
-## The rules on trial.
-const RULES := {"spoils": false, "posts": false}
 
-## {"seed", "round" (played so far), "threat", "land", "productivity", "government" (a GovernmentRules state), "rules" (as
-## RULES)}, by seat
+## {"seed", "round" (played so far), "threat", "land", "productivity", "government" (a GovernmentRules state)}, by seat
 ## {"treasury", "trust", "last" (the id of its last action), "backed" (whom it backed then), "works" (a round), "pays" (a
 ## round, to each seat), "got" (what came of that last round, from each seat), "deal" ({} or {"to", "target", "pay"}),
-## "asked" (its deal of last round), "posts" (whether it holds one)}, and "owed" (the deals to settle, {"seat", "to", "target", "pay"} each).
+## "asked" (its deal of last round)}, and "owed" (the deals to settle, {"seat", "to", "target", "pay"} each).
 var state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 
-func setup(seed_value: int, threat: float = THREAT, land: float = LAND, rules: Dictionary = {}) -> void:
+func setup(seed_value: int, threat: float = THREAT, land: float = LAND) -> void:
 	rng.seed = seed_value
 	state = {
 		"seed": seed_value, "round": 0, "threat": threat, "land": land, "productivity": 1.0,
 		"government": GovernmentRules.new_state(),
 		"treasury": _each(START_TREASURY), "trust": _each(1.0), "last": _each("quiet"), "backed": _each(NOBODY),
 		"works": _each(0.0), "pays": _each(_each(0.0)), "got": _each(_each(0.0)), "deal": _each({}), "asked": _each({}),
-		"owed": [], "rules": RULES.merged(rules, true), "posts": _each(true),
+		"owed": [],
 	}
 
 
@@ -122,7 +107,6 @@ func view(seat: int) -> Dictionary:
 		"treasury": state.treasury[seat], "pays": state.pays[seat].duplicate(),
 		"gets": state.pays.map(func(row: Array) -> float: return row[seat]), "got": state.got[seat].duplicate(),
 		"deal": state.deal[seat].duplicate(), "asked": state.asked[seat].duplicate(), "offers": offers,
-		"rules": state.rules.duplicate(), "posts": state.posts.duplicate(),
 	}
 
 
@@ -140,8 +124,7 @@ static func told(events: Array[Dictionary], seat: int) -> Array[Dictionary]:
 	return known
 
 
-## Takes the orders of all seats: {"pays" (one a seat), "works", "deal"} each, and "posts" (whether each seat holds one) from
-## the ruler if that rule is on, where what is left out stays as it was.
+## Takes the orders of all seats: {"pays" (one a seat), "works", "deal"} each, where what is left out stays as it was.
 ## Returns nothing, or one "illegal" event (seat, id: what is wrong) if any is refused, and then changes nothing.
 func give_orders(orders: Array) -> Array[Dictionary]:
 	for seat in SEATS:
@@ -152,7 +135,6 @@ func give_orders(orders: Array) -> Array[Dictionary]:
 		state.pays[seat].assign(orders[seat].get("pays", state.pays[seat]))
 		state.works[seat] = orders[seat].get("works", state.works[seat])
 		state.deal[seat] = orders[seat].get("deal", state.deal[seat]).duplicate()
-		state.posts = orders[seat].get("posts", state.posts).duplicate()
 	return []
 
 
@@ -166,8 +148,6 @@ func _wrong_order(seat: int, order: Dictionary) -> String:
 	var works: float = order.get("works", 0.0)
 	if not (works >= 0.0 and is_finite(works)):
 		return "works"
-	if order.has("posts") and not _may_post(seat, order.posts):
-		return "posts"
 	var deal: Dictionary = order.get("deal", {})
 	if deal.is_empty():
 		return ""
@@ -175,13 +155,6 @@ func _wrong_order(seat: int, order: Dictionary) -> String:
 	if not (deal.to in seats and deal.target in seats) or deal.to == seat or deal.target in [seat, deal.to]:
 		return "deal"
 	return "" if deal.pay > 0.0 and deal.pay <= most_to_offer(state.treasury[seat]) else "deal"
-
-
-## Whether a seat may decide on the posts like this: only the ruler may, and he keeps his own.
-func _may_post(seat: int, posts: Array) -> bool:
-	if not state.rules.posts or GovernmentRules.ruler(state.government, state.threat) != seat:
-		return false
-	return posts.size() == SEATS and posts.all(func(post: Variant) -> bool: return post is bool) and posts[seat]
 
 
 ## The most a seat with this treasury can offer in a deal.
@@ -199,8 +172,7 @@ func legal_actions(seat: int) -> Array[Dictionary]:
 	var government: Dictionary = state.government
 	var ruling := GovernmentRules.ruler(government, state.threat)
 	_offer(menu, seat, "quiet", "Stay quiet")
-	if state.posts[seat]:
-		_offer(menu, seat, "lead", "Offer to command, if war comes", {"chance": WAR_WON, "war_chance": state.threat})
+	_offer(menu, seat, "lead", "Offer to command, if war comes", {"chance": WAR_WON, "war_chance": state.threat})
 	_offer(menu, seat, "court", "Stay at court and win appointments")
 	for target in SEATS:
 		if target != seat:
@@ -228,8 +200,7 @@ func legal_actions(seat: int) -> Array[Dictionary]:
 ## Plays a round of one {"action" (an id of the menu), "backs" (another seat or NOBODY)} a seat and returns its events. Each
 ## is {"type", ...}: "illegal" (seat, id), "offer" (seats: who offered to command), "war" (seat, offered, won, fell), "court"
 ## (seats, away), "strike", "assert" and "usurp" (seat, target, chance, won), "replace" (seat, target), "void" (seat, id),
-## "posts" (seat: who rules, out: who lost for having no post, or nobody if all just got theirs back), "income" (earned) and
-## what settle() adds. A strike has its real chance, "backers", "defenders" and "swung" (whether it
+## "income" (earned) and what settle() adds. A strike has its real chance, "backers", "defenders" and "swung" (whether it
 ## would have ended otherwise without them). An illegal choice refuses the whole round and changes nothing. If state.owed
 ## is not empty afterward, the round waits for settle().
 func apply_round(choices: Array) -> Array[Dictionary]:
@@ -253,14 +224,11 @@ func apply_round(choices: Array) -> Array[Dictionary]:
 		away = []
 	_play_court(_who(chosen, "court"), away, events)
 	var strikes := _roll_strikes(chosen, opening)
-	end_strikes(state.government, strikes, state.rules.spoils)
+	end_strikes(state.government, strikes)
 	events.append_array(strikes)
 	_play_office(chosen, events)
-	var ruled := GovernmentRules.ruler(opening, state.threat)
-	_play_posts(ruled, events)
 	GovernmentRules.drift(state.government)
 	GovernmentRules.grow_used(state.government, state.threat)
-	_open_posts(ruled, events)
 	_pay(events)
 	_find_owed(strikes)
 	if state.owed.is_empty():
@@ -286,17 +254,10 @@ static func find(menu: Array[Dictionary], id: String) -> Dictionary:
 	return {}
 
 
-## Who commands a war: the holder if he offered, else the strongest who did, the first of equals, else the general. Without a
-## post nobody is general: then it is the strongest but the holder of those with one, or the holder if there is no other.
-static func commander(government: Dictionary, offered: Array[int], posts: Array = [true, true, true, true]) -> int:
+## Who commands a war: the holder if he offered, else the strongest who did, the first of equals, else the general.
+static func commander(government: Dictionary, offered: Array[int]) -> int:
 	if offered.is_empty():
-		if not posts.has(false):
-			return GovernmentRules.general(government)
-		for seat in SEATS:
-			if posts[seat] and seat != government.holder:
-				offered = offered + ([seat] as Array[int])
-		if offered.is_empty():
-			return government.holder
+		return GovernmentRules.general(government)
 	if offered.has(government.holder):
 		return government.holder
 	var best := offered[0]
@@ -334,14 +295,9 @@ static func pool(government: Dictionary, land: float, productivity: float) -> fl
 	return GovernmentRules.surplus(accepted(government)) * ((1.0 - land) + land * productivity)
 
 
-## The productivity that this much of public works a round leads to in the end, with these posts held.
-static func productivity_for(works: float, posts: Array = [true, true, true, true]) -> float:
-	return minf(NEGLECTED + WORKS_GAIN * works, 1.0) * staffed(posts)
-
-
-## The part of the productivity to come that is left with these posts held: 1 with all four, 0.55 with the ruler's alone.
-static func staffed(posts: Array) -> float:
-	return 1.0 - OUT_WASTE * posts.count(false)
+## The productivity that this much of public works a round leads to in the end.
+static func productivity_for(works: float) -> float:
+	return minf(NEGLECTED + WORKS_GAIN * works, 1.0)
 
 
 ## How far people accept the man in the office.
@@ -376,52 +332,16 @@ static func hold_court(government: Dictionary, present: Array[int], away: Array[
 
 
 ## The outcome of all the strikes of a round, each {"seat", "target", "won"}, on the shares as they stood before them. Where
-## "won" is a chance and not yet true or false, what is expected to change hands does. If spoils are shared, a strike's
-## "backers" have their part of what it takes, and none of the loss.
-static func end_strikes(government: Dictionary, strikes: Array[Dictionary], shared: bool = false) -> void:
+## "won" is a chance and not yet true or false, what is expected to change hands does.
+static func end_strikes(government: Dictionary, strikes: Array[Dictionary]) -> void:
 	var before := government.duplicate(true)
 	for strike in strikes:
 		var won := float(strike.won)
-		var parts := spoils(before, strike.seat, strike.backers if shared else [])
 		for kind in GovernmentRules.KINDS:
 			if won > 0.0:
-				var taken: float = won * STRUCK * before.actors[strike.target][kind]
-				for seat in SEATS:
-					if parts[seat] > 0.0:
-						_move(government, strike.target, seat, kind, parts[seat] * taken)
+				_move(government, strike.target, strike.seat, kind, won * STRUCK * before.actors[strike.target][kind])
 			if won < 1.0:
 				scatter(government, before, strike.seat, kind, (1.0 - won) * STRUCK * before.actors[strike.seat][kind])
-
-
-## The part each seat has of what a strike takes, if these backers share it with the striker: by force, or all the striker's
-## if none of them has any.
-static func spoils(government: Dictionary, striker: int, backers: Array) -> Array[float]:
-	var sharing: Array = [striker] + backers
-	var whole := 0.0
-	for seat: int in sharing:
-		whole += government.actors[seat].force
-	var parts: Array[float] = []
-	for seat in SEATS:
-		var alone := 1.0 if seat == striker else 0.0
-		parts.append((government.actors[seat].force / whole if whole > 0.0 else alone) if sharing.has(seat) else 0.0)
-	return parts
-
-
-## A round without a post: each such seat loses a part of all it has to those with one, by their force, or equally if they
-## have none.
-static func keep_out(government: Dictionary, posts: Array) -> void:
-	var before := government.duplicate(true)
-	var whole := 0.0
-	for seat in SEATS:
-		whole += before.actors[seat].force if posts[seat] else 0.0
-	for out in SEATS:
-		if posts[out]:
-			continue
-		for seat in SEATS:
-			if posts[seat]:
-				var part: float = before.actors[seat].force / whole if whole > 0.0 else 1.0 / posts.count(true)
-				for kind in GovernmentRules.KINDS:
-					_move(government, out, seat, kind, part * OUT_LOSS * before.actors[out][kind])
 
 
 ## A pliant man in the holder's place. He keeps the shares of the old one.
@@ -455,7 +375,7 @@ func _play_war(offered: Array[int], events: Array[Dictionary]) -> bool:
 		events.append({"type": "offer", "seats": offered})
 	if rng.randf() >= state.threat:
 		return false
-	var seat := commander(state.government, offered, state.posts)
+	var seat := commander(state.government, offered)
 	var won := rng.randf() < WAR_WON
 	var fell := not won and rng.randf() < WAR_FALL
 	end_war(state.government, seat, won, fell)
@@ -506,22 +426,6 @@ func _play_office(chosen: Array[Dictionary], events: Array[Dictionary]) -> void:
 			continue
 		end_replacement(state.government)
 		events.append({"type": "replace", "seat": seat, "target": chosen[seat].target})
-
-
-## What the shut out lose, unless the man who ruled as the round opened has fallen.
-func _play_posts(ruled: int, events: Array[Dictionary]) -> void:
-	_open_posts(ruled, events)
-	if state.posts.has(false):
-		keep_out(state.government, state.posts)
-		events.append({"type": "posts", "seat": ruled, "out": range(SEATS).filter(func(seat: int) -> bool: return not state.posts[seat])})
-
-
-## Everybody has a post once somebody else rules.
-func _open_posts(ruled: int, events: Array[Dictionary]) -> void:
-	var ruling := GovernmentRules.ruler(state.government, state.threat)
-	if state.posts.has(false) and ruling != ruled:
-		state.posts = _each(true)
-		events.append({"type": "posts", "seat": ruling, "out": []})
 
 
 ## The event of a move with a chance, decided.
@@ -584,7 +488,7 @@ func _play_payments(events: Array[Dictionary]) -> void:
 	for seat in SEATS:
 		state.got[seat] = paid.map(func(row: Array) -> float: return row[seat])
 		state.treasury[seat] += _sum(state.got[seat])
-	state.productivity = lerpf(state.productivity, productivity_for(_sum(works), state.posts), WORKS_PACE)
+	state.productivity = lerpf(state.productivity, productivity_for(_sum(works)), WORKS_PACE)
 	events.append({"type": "payments", "paid": paid, "works": works, "short": short})
 
 
