@@ -22,6 +22,9 @@ const WIDE_PAY := 0.05
 const WIDE_WORKS := 0.25
 ## The part of the target's income a schemer guesses the target pays the man he wants to buy.
 const GUESSED_PAY := 0.1
+## By what a bot of a fixed style may spare a ruler who paid it last round: "" by nothing, "cost" if the pay was at least what
+## a strike costs, "worth" if as much pay in every round ahead is at least what the strike is expected to bring in them.
+const SPARES: Array[String] = ["", "cost", "worth"]
 ## How many deals a round he expects to owe for from now on.
 const DEALS := 0.3
 
@@ -55,10 +58,13 @@ static func orders(style: String, view: Dictionary, forbidden: String = "") -> D
 
 
 ## What a bot of this style does: {"action", "backs"}. A forbidden kind of action is as if it were not on the menu.
-static func choose(style: String, view: Dictionary, menu: Array[Dictionary], forbidden: String = "") -> Dictionary:
+## "spares" is one of SPARES.
+static func choose(
+	style: String, view: Dictionary, menu: Array[Dictionary], forbidden: String = "", spares: String = ""
+) -> Dictionary:
 	if forbidden != "":
 		menu = menu.filter(func(action: Dictionary) -> bool: return action.kind != forbidden)
-	return {"action": _act(style, view, menu), "backs": CourtCore.NOBODY if forbidden == "back" else _back(view)}
+	return {"action": _act(style, view, menu, spares), "backs": CourtCore.NOBODY if forbidden == "back" else _back(view)}
 
 
 ## Whether a bot pays what it owes for a deal: only a schemer makes any. A broken word costs him what he must offer more for
@@ -92,13 +98,13 @@ static func _back(view: Dictionary) -> int:
 ## The odds of a strike if these seats back these men and nobody else backs anybody.
 static func _odds(view: Dictionary, seat: int, target: int, sure: Dictionary) -> float:
 	var backs := range(CourtCore.SEATS).map(func(i: int) -> int: return sure.get(i, CourtCore.NOBODY))
-	return CourtCore.strike_chance(view.government, seat, target, view.threat, backs)
+	return CourtCore.strike_chance(view.government, seat, target, view.threat, backs, view.exponent)
 
 
 ## The odds of a strike if each seat backs whom it backed last round, but for these.
 static func _odds_as_before(view: Dictionary, seat: int, target: int, sure: Dictionary = {}) -> float:
 	var backs := range(CourtCore.SEATS).map(func(i: int) -> int: return sure.get(i, view.backed[i]))
-	return CourtCore.strike_chance(view.government, seat, target, view.threat, backs)
+	return CourtCore.strike_chance(view.government, seat, target, view.threat, backs, view.exponent)
 
 
 ## What a seat earns a round as things stand.
@@ -199,7 +205,7 @@ static func _refused(view: Dictionary, helper: int) -> bool:
 	return view.asked.get("to", CourtCore.NOBODY) == helper and view.backed[helper] != view.seat
 
 
-static func _act(style: String, view: Dictionary, menu: Array[Dictionary]) -> String:
+static func _act(style: String, view: Dictionary, menu: Array[Dictionary], spares: String) -> String:
 	match style:
 		"soldier":
 			return _first(menu, ["lead"])
@@ -212,11 +218,25 @@ static func _act(style: String, view: Dictionary, menu: Array[Dictionary]) -> St
 			return _first(menu, ["lead"])
 		"balancer", "narrow", "wide":
 			# He leaves a government alone in which he himself is the most powerful.
-			var strike := "strike:%d" % GovernmentRules.ruler(view.government, view.threat)
-			return strike if CourtCore.find(menu, strike).get("chance", 0.0) > DARES else _first(menu, ["court"])
+			var strike := CourtCore.find(menu, "strike:%d" % GovernmentRules.ruler(view.government, view.threat))
+			var dares: bool = strike.get("chance", 0.0) > DARES and not _spared(view, strike, spares)
+			return strike.id if dares else _first(menu, ["court"])
 		"schemer":
 			return _scheme(view, menu)
 	return "quiet"
+
+
+## Whether what the target of a strike paid the seat last round keeps it from striking. As a schemer does, it takes the pay
+## to end with the strike, and to go on without it.
+static func _spared(view: Dictionary, strike: Dictionary, spares: String) -> bool:
+	var paid: float = view.got[strike.target]
+	match spares:
+		"cost":
+			return paid >= CourtCore.COST.strike
+		"worth":
+			var gain: float = strike.chance * _prize(view, strike.target) - (1.0 - strike.chance) * _prize(view, view.seat) - strike.cost
+			return paid > 0.0 and paid * _rounds_ahead(view) >= gain
+	return false
 
 
 ## The first of these actions the seat can afford, else quiet.

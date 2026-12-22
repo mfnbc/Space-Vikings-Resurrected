@@ -17,6 +17,18 @@ const ROLLS := 4000
 const ERRORS := 4.0
 const ALL_QUIET: Array[String] = ["quiet", "quiet", "quiet", "quiet"]
 const NOBODY := CourtCore.NOBODY
+const ALL_NOBODY: Array[int] = [NOBODY, NOBODY, NOBODY, NOBODY]
+## Games of these styles from these seeds, at these lands, and the hash of their history when it was taken, before strikes
+## had an exponent. Any change of the rules or of a bot, and perhaps of the engine's hash(), changes them.
+const OLD_GAMES: Array = [
+	[["schemer", "schemer", "schemer", "schemer"], 1, 0.0, 744353861],
+	[["schemer", "schemer", "schemer", "schemer"], 2, 1.0, 1277751586],
+	[["narrow", "schemer", "balancer", "usurper"], 3, 0.0, 2780544457],
+	[["wide", "soldier", "schemer", "narrow"], 4, 1.0, 2920303151],
+	[["wide", "courtier", "quiet", "balancer"], 5, 0.5, 1358131803],
+]
+## The hash of _story(1, 5), taken then too.
+const OLD_STORY := 1194072245
 
 var _bad := 0
 var _checked := 0
@@ -29,6 +41,7 @@ func _ready() -> void:
 	_court()
 	_strikes()
 	_backers()
+	_numbers_count()
 	_unled_and_absent()
 	_office()
 	_clashes()
@@ -40,10 +53,13 @@ func _ready() -> void:
 	_secrets()
 	_refusals()
 	_same_seed()
+	_as_before()
 	_histories()
 	_chances()
 	_bots()
 	_paying_bots()
+	_bots_count_numbers()
+	_sparing_bots()
 	print("court core: %d checked, %d wrong" % [_checked, _bad])
 	get_tree().quit(1 if _bad > 0 else 0)
 
@@ -72,9 +88,9 @@ func _figurehead() -> Dictionary:
 	return {"holder": 0, "prestige": 1.0, "actors": actors}
 
 
-func _core(from: int, government: Dictionary = {}, threat: float = CourtCore.THREAT, land: float = 0.0) -> CourtCore:
+func _core(from: int, government: Dictionary = {}, threat: float = CourtCore.THREAT, land: float = 0.0, exponent: float = 1.0) -> CourtCore:
 	var core := CourtCore.new()
-	core.setup(from, threat, land)
+	core.setup(from, threat, land, exponent)
 	if not government.is_empty():
 		core.state.government = government
 	return core
@@ -221,6 +237,44 @@ func _backers() -> void:
 				_is("the event names the backers", event.backers == case[2] and event.defenders == case[3])
 		_often("backed by %s" % [case[0]], won, ROLLS, case[1])
 		_often("swung by %s" % [case[0]], swung, ROLLS, absf(case[1] - strike.chance))
+
+
+## The same strikes when the odds go by the squares of the forces, and one by their cubes.
+func _numbers_count() -> void:
+	var weak := _figurehead()
+	weak.actors[3].force = 0.0
+	_near("squares: nobody against somebody", CourtCore.strike_chance(weak, 3, 2, 0.2, ALL_NOBODY, 2.0), 0.0)
+	_near("squares: somebody against nobody", CourtCore.strike_chance(weak, 2, 3, 0.2, ALL_NOBODY, 2.0), 1.0)
+	var core := _core(1, _figurehead(), 0.0, 0.0, 2.0)
+	var strike := CourtCore.find(core.legal_actions(2), "strike:1")
+	# 0.1444 against 0.25
+	_near("squares: at who stands clear", CourtCore.find(_core(1, _figurehead(), 0.2, 0.0, 2.0).legal_actions(2), "strike:1").chance, 0.3661, HAND)
+	# 0.04 against 0.64, and 0.25 against 0.25
+	_near("squares: the worst case", strike.worst, 0.0588, HAND)
+	_near("squares: the best case", strike.best, 0.5)
+	strike = CourtCore.find(core.legal_actions(1), "strike:2")
+	# 0.25 against 0.04, 0.25 against 0.25, and 0.64 against 0.04
+	_near("squares: the strong man at a weak one", strike.chance, 0.8621, HAND)
+	_near("squares: his worst case", strike.worst, 0.5)
+	_near("squares: his best case", strike.best, 0.9412, HAND)
+	# 0.054872 against 0.125
+	_near("cubes: at who stands clear", CourtCore.strike_chance(_figurehead(), 2, 1, 0.2, ALL_NOBODY, 3.0), 0.3051, HAND)
+	for id: String in ["assert", "usurp"]:
+		var seat := 0 if id == "assert" else 1
+		var plain := CourtCore.find(_core(1, _figurehead()).legal_actions(seat), id)
+		_is("%s has its own formula" % id, CourtCore.find(_core(1, _figurehead(), 0.2, 0.0, 2.0).legal_actions(seat), id) == plain)
+	var by_hand: Array = [
+		# 0.09 against 0.49; 0.2116 against 0.25; 0.04 against 0.64
+		[[2, NOBODY, NOBODY, 1], 0.1552], [[NOBODY, NOBODY, NOBODY, 2], 0.4584], [[1, 2, 1, 1], 0.0588],
+	]
+	for case: Array in by_hand:
+		var won := 0
+		for from in ROLLS:
+			var event := _event(_play(_core(from, _figurehead(), 0.0, 0.0, 2.0), ["quiet", "quiet", "strike:1", "quiet"], case[0]), "strike")
+			won += int(event.won)
+			if from == 0:
+				_near("squares: backed by %s" % [case[0]], event.chance, case[1], HAND)
+		_often("squares: backed by %s" % [case[0]], won, ROLLS, case[1])
 
 
 ## A war nobody offered to lead, and who is away from court when none came.
@@ -504,6 +558,28 @@ func _story(from: int, choosing: int) -> Array:
 	return story
 
 
+## At an exponent of 1 every history is what it was before there was one.
+func _as_before() -> void:
+	_same_hash("a story of random choices", _story(1, 5), OLD_STORY)
+	for game: Array in OLD_GAMES:
+		var core := _core(game[1], {}, CourtCore.THREAT, game[2])
+		var story := []
+		while not core.is_over():
+			core.give_orders(range(CourtCore.SEATS).map(func(seat: int) -> Dictionary: return CourtBots.orders(game[0][seat], core.view(seat))))
+			var events := core.apply_round(range(CourtCore.SEATS).map(func(seat: int) -> Dictionary:
+				return CourtBots.choose(game[0][seat], core.view(seat), core.legal_actions(seat))))
+			if not core.state.owed.is_empty():
+				events.append_array(core.settle(core.state.owed.map(func(owed: Dictionary) -> bool: return CourtBots.keeps(core.view(owed.seat)))))
+			story.append([events, core.state.duplicate(true)])
+		_same_hash("a game of %s" % [game[0]], story, game[3])
+
+
+func _same_hash(what: String, story: Array, want: int) -> void:
+	for told: Array in story:
+		told[1].erase("exponent")
+	_is("%s is as it was: hash %d" % [what, hash(story)], hash(story) == want)
+
+
 func _histories() -> void:
 	var seen := {}
 	for from in SEEDS:
@@ -659,3 +735,50 @@ func _paying_bots() -> void:
 	_is("a schemer keeps his word early", CourtBots.keeps(core.view(2)))
 	core.state.round = CourtCore.ROUNDS - 1
 	_is("and not in the last round", not CourtBots.keeps(core.view(2)))
+
+
+## Every estimate of a bot goes by the exponent: what a seat is worth to a ruler, a deal to the helper, and a deal to a schemer.
+func _bots_count_numbers() -> void:
+	for exponent: float in [1.0, 2.0]:
+		var weak := _figurehead()
+		weak.actors[0] = _actor(0.4, 1.0)
+		weak.actors[1] = _actor(0.2, 0.2)
+		# He stands 0.2 clear, so two fifths of the last join: 0.48 against 0.4. A rival has 0.2 of the pool.
+		var odds := 0.48 / 0.88 if exponent == 1.0 else 0.2304 / 0.3904
+		var core := _core(1, weak, 0.2, 0.0, exponent)
+		_near("exponent %.0f: the price of a key" % exponent, CourtBots.orders("narrow", core.view(0)).pays.max(), 1.05 * 0.2 * odds)
+		core = _core(1, _figurehead(), 0.2, 0.0, exponent)
+		core.state.treasury = [1.0, 1.0, 1.0, 1.0]
+		core.give_orders([{"pays": _pays(3, 0.05)}, {}, {"deal": {"to": 3, "target": 1, "pay": 0.108}}, {}])
+		# 0.108 at 0.4792 is 0.0518, and at 0.4584 it is 0.0495
+		var backs: int = CourtBots.choose("quiet", core.view(3), core.legal_actions(3)).backs
+		_is("exponent %.0f: a helper weighs the odds" % exponent, backs == (2 if exponent == 1.0 else 0))
+		var deal: Dictionary = CourtBots.orders("schemer", core.view(2)).deal
+		# At 1 he buys 3 against 1, 0.46 against 0.5. At 2 he rather buys 1 against 3, 0.49 against 0.04.
+		_is("exponent %.0f: whom a schemer strikes" % exponent, deal.target == (1 if exponent == 1.0 else 3))
+		_near("exponent %.0f: and what he offers" % exponent, deal.pay, 0.0525 / 0.4792 if exponent == 1.0 else 0.021 / 0.9245, HAND)
+
+
+## A balancer in seat 2 who was paid by the ruler, seat 1, and who strikes with 0.5344 against 0.3: he
+## stands 0.224 clear of seat 3, so 0.448 of the 0.3 of the others join.
+func _sparing_bots() -> void:
+	var weak := _figurehead()
+	weak.actors[1].force = 0.3
+	weak.actors[2].force = 0.4
+	var core := _core(1, weak)
+	var picks := func(spares: String) -> String: return CourtBots.choose("balancer", core.view(2), core.legal_actions(2), "", spares).action
+	for spares in CourtBots.SPARES:
+		_is("spares '%s': he strikes who pays him nothing" % spares, picks.call(spares) == "strike:1")
+	core.state.got[2] = _pays(1, 0.05)
+	_is("he strikes who pays him, if he spares nobody", picks.call("") == "strike:1")
+	_is("but not for what a strike costs", picks.call("cost") == "court")
+	core.state.got[2] = _pays(1, 0.049)
+	_is("less is not enough", picks.call("cost") == "strike:1")
+	# Over the ten rounds ahead: a quarter of his third of 1.3 at the odds, less a quarter of the striker's third of 0.8 at
+	# the odds against, less the cost.
+	var chance := 0.5344 / 0.8344
+	var worth := chance * 0.25 * 1.3 / 3.0 - (1.0 - chance) * 0.25 * 0.8 / 3.0 - 0.05 / 10.0
+	core.state.got[2] = _pays(1, worth + 1e-6)
+	_is("nor for what it brings", picks.call("worth") == "court")
+	core.state.got[2] = _pays(1, worth - 1e-6)
+	_is("less is not enough for that either", picks.call("worth") == "strike:1")
