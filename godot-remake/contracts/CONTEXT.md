@@ -63,3 +63,4 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - Layer 1 starts with governance_rules.gd: the most a distant sponsor can demand before a governor does better by leaving, and the standing that follows (province, tributary, vassal, ally).
 - band_rules.gd (layer 1): when a roaming band does better as a province's paid protector, from the pressure the roaming bands put on unguarded provinces.
 - region_rules.gd (layer 1): a seeded region of provinces and bands played round by round (raid, settle, cut, dismiss, leave), with the dials foresight, own_threat and share.
+- government_rules.gd (layer 1): one government shared by an office holder and strongmen (shares of force, revenue, appointments; claim; prestige), with the moves assert and usurp and the dials threat, sanction and leads.
