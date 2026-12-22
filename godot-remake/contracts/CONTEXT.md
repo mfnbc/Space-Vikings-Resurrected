@@ -59,3 +59,5 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 ## Layers (2026-12-19)
 
 - Build the game in layers: layer 0 is economy and physics only (plain functions of numbers, no actors' minds): the orbital rules and scripts/rules/fiscal_rules.gd (the cost of paying a soldier in coin or in land). Layer 1 is politics on top (the realm toy's government, owners and bands, which use layer 0's costs). The core then holds actors.
+- Layer 0 also has surprise_rules.gd (raid window = response time - time on target; settlements and deployments) and news_rules.gd (couriers are jumps, news is old, a response must be worth three jumps).
+- Layer 1 starts with governance_rules.gd: the most a distant sponsor can demand before a governor does better by leaving, and the standing that follows (province, tributary, vassal, ally).
