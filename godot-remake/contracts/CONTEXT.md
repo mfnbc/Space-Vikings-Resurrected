@@ -64,3 +64,4 @@ Give this file to the model with `-f [contracts/CONTEXT.md, ...]`. It is a diges
 - band_rules.gd (layer 1): when a roaming band does better as a province's paid protector, from the pressure the roaming bands put on unguarded provinces.
 - region_rules.gd (layer 1): a seeded region of provinces and bands played round by round (raid, settle, cut, dismiss, leave), with the dials foresight, own_threat and share.
 - government_rules.gd (layer 1): one government shared by an office holder and strongmen (shares of force, revenue, appointments; claim; prestige), with the moves assert and usurp and the dials threat, sanction and leads.
+- scripts/core/court_core.gd: the shared government as a playable four-seat game (legal_actions(seat), apply_round(choices), policy(style, seat)); tests/court_run.gd is the bot tournament, tests/court_play.gd the terminal game. Balance rule: every style needs a check that grows with its success.
