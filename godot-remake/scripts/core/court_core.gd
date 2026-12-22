@@ -52,9 +52,6 @@ const HEIR_LOSS := 0.5
 ## No outside authority blesses anybody in this game.
 const SANCTION := 0.0
 
-## How strongly numbers decide a strike: its odds are the forces of the two sides raised to this. At 1 a man counts for the
-## same on either side, at 2 as in Lanchester's square law.
-const EXPONENT := 1.0
 ## How far the target must stand above the next man for everybody to join against him.
 const CLEAR := 0.5
 
@@ -71,8 +68,7 @@ const NEGLECTED := 0.4
 const WORKS_GAIN := 3.0
 const WORKS_PACE := 0.05
 
-## {"seed", "round" (played so far), "threat", "land", "exponent" (of the odds of a strike), "productivity", "government" (a
-## GovernmentRules state)}, by seat
+## {"seed", "round" (played so far), "threat", "land", "productivity", "government" (a GovernmentRules state)}, by seat
 ## {"treasury", "trust", "last" (the id of its last action), "backed" (whom it backed then), "works" (a round), "pays" (a
 ## round, to each seat), "got" (what came of that last round, from each seat), "deal" ({} or {"to", "target", "pay"}),
 ## "asked" (its deal of last round)}, and "owed" (the deals to settle, {"seat", "to", "target", "pay"} each).
@@ -80,10 +76,10 @@ var state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 
-func setup(seed_value: int, threat: float = THREAT, land: float = LAND, exponent: float = EXPONENT) -> void:
+func setup(seed_value: int, threat: float = THREAT, land: float = LAND) -> void:
 	rng.seed = seed_value
 	state = {
-		"seed": seed_value, "round": 0, "threat": threat, "land": land, "exponent": exponent, "productivity": 1.0,
+		"seed": seed_value, "round": 0, "threat": threat, "land": land, "productivity": 1.0,
 		"government": GovernmentRules.new_state(),
 		"treasury": _each(START_TREASURY), "trust": _each(1.0), "last": _each("quiet"), "backed": _each(NOBODY),
 		"works": _each(0.0), "pays": _each(_each(0.0)), "got": _each(_each(0.0)), "deal": _each({}), "asked": _each({}),
@@ -105,8 +101,7 @@ func view(seat: int) -> Dictionary:
 		if not deal.is_empty() and deal.to == seat:
 			offers.append({"from": other, "target": deal.target, "pay": deal.pay})
 	return {
-		"seat": seat, "round": state.round, "threat": state.threat, "land": state.land,
-		"exponent": state.exponent, "productivity": state.productivity,
+		"seat": seat, "round": state.round, "threat": state.threat, "land": state.land, "productivity": state.productivity,
 		"government": state.government.duplicate(true), "trust": state.trust.duplicate(), "last": state.last.duplicate(),
 		"backed": state.backed.duplicate(), "works": state.works.duplicate(),
 		"treasury": state.treasury[seat], "pays": state.pays[seat].duplicate(),
@@ -176,17 +171,15 @@ func legal_actions(seat: int) -> Array[Dictionary]:
 		return menu
 	var government: Dictionary = state.government
 	var ruling := GovernmentRules.ruler(government, state.threat)
-	var own: float = government.actors[seat].force
 	_offer(menu, seat, "quiet", "Stay quiet")
 	_offer(menu, seat, "lead", "Offer to command, if war comes", {"chance": WAR_WON, "war_chance": state.threat})
 	_offer(menu, seat, "court", "Stay at court and win appointments")
 	for target in SEATS:
 		if target != seat:
-			var his: float = government.actors[target].force
 			_offer(menu, seat, "strike", "Strike at " + NAMES[target], {
-				"target": target, "chance": strike_chance(government, seat, target, state.threat, _each(NOBODY), state.exponent),
+				"target": target, "chance": strike_chance(government, seat, target, state.threat),
 				# With all the others against him he has his own force, and with all behind him all but the target's.
-				"worst": _odds(own, 1.0 - own, state.exponent), "best": _odds(1.0 - his, his, state.exponent),
+				"worst": government.actors[seat].force, "best": 1.0 - government.actors[target].force,
 			})
 	if ruling == government.holder:
 		return menu
@@ -278,8 +271,7 @@ static func commander(government: Dictionary, offered: Array[int]) -> int:
 ## backs one of them is with him with all his force, and any other joins the striker, whatever he chose himself, as far as
 ## the target stands clear of the stronger of the two.
 static func strike_chance(
-	government: Dictionary, seat: int, target: int, threat: float, backs: Array = [NOBODY, NOBODY, NOBODY, NOBODY],
-	exponent: float = EXPONENT
+	government: Dictionary, seat: int, target: int, threat: float, backs: Array = [NOBODY, NOBODY, NOBODY, NOBODY]
 ) -> float:
 	var next := 0.0
 	for i in SEATS:
@@ -295,13 +287,7 @@ static func strike_chance(
 				against += force
 			else:
 				mustered += force if backs[i] == seat else joining * force
-	return _odds(mustered, against, exponent)
-
-
-## The odds of the force mustered against the force it meets.
-static func _odds(mustered: float, against: float, exponent: float) -> float:
-	var weight := pow(mustered, exponent)
-	return weight / (weight + pow(against, exponent)) if mustered > 0.0 else 0.0
+	return mustered / (mustered + against) if mustered > 0.0 else 0.0
 
 
 ## What the whole revenue is now, of which each seat gets its share.
@@ -409,7 +395,7 @@ func _roll_strikes(chosen: Array[Dictionary], opening: Dictionary) -> Array[Dict
 	for seat in _who(chosen, "strike"):
 		var target: int = chosen[seat].target
 		var others := range(SEATS).filter(func(i: int) -> bool: return i != seat and i != target)
-		var chance := strike_chance(opening, seat, target, state.threat, state.backed, state.exponent)
+		var chance := strike_chance(opening, seat, target, state.threat, state.backed)
 		var roll := rng.randf()
 		strikes.append({
 			"type": "strike", "seat": seat, "target": target, "chance": chance, "won": roll < chance,
