@@ -1,12 +1,12 @@
 extends RefCounted
 ## The smallest game of rulers and their keys. Four seats, one rules. A round: the ruler splits the whole revenue as he
-## likes (pay), force drifts toward money, then at most one seat challenges him (clash). A seat's score is the money it got.
+## likes (pay), force drifts from him to those he paid, then at most one seat challenges him (clash). A seat's score is the money it got.
 ## The rules only: who chooses what is in small_court_bots.gd. Held by tests/check_small_court.gd.
 
 const SEATS := 4
 const ROUNDS := 100
 const NOBODY := -1
-## How far force moves toward the share of the money in a round, what a loser gives of his force, and how far trust moves
+## The part of all force that goes to those the ruler pays in a round, what a loser gives of his force, and how far trust moves
 ## when a promise is kept or broken.
 const DRIFT := 0.1
 const LOSS := 0.25
@@ -43,15 +43,29 @@ static func spread(shares: PackedFloat64Array) -> float:
 	return (1.0 - squares) * SEATS / (SEATS - 1.0)
 
 
+## The force after `whom` has paid by `shares`. Everybody loses a tenth, and what was lost goes to the others as he paid
+## them, or alike if he paid nobody. What he keeps gives him none: nobody rules alone.
+static func drifted(forces: PackedFloat64Array, shares: PackedFloat64Array, whom: int) -> PackedFloat64Array:
+	var result := forces.duplicate()
+	var paid := 0.0
+	for seat in SEATS:
+		paid += shares[seat] if seat != whom else 0.0
+	for seat in SEATS:
+		result[seat] *= 1.0 - DRIFT
+		if seat != whom:
+			result[seat] += DRIFT * (shares[seat] / paid if paid > 0.0 else 1.0 / (SEATS - 1))
+	return result
+
+
 ## The ruler divides the revenue by `shares`, which sum to 1.
 func pay(shares: PackedFloat64Array) -> void:
 	revenue = 1.0 - land + land * spread(split)
 	split = shares
+	force = drifted(force, shares, ruler)
 	word = 0
 	challenger = NOBODY
 	for seat in SEATS:
 		kept[seat] += shares[seat] * revenue
-		force[seat] += DRIFT * (shares[seat] - force[seat])
 		if owed[seat] > 0.0 and word >= 0:
 			word = 1 if shares[seat] >= owed[seat] - 1e-9 else -1
 	if word != 0:

@@ -15,8 +15,8 @@ const SCREEN_GAMES := 24
 const FINAL_GAMES := 150
 const RANDOMS := 300
 const FINALISTS := 6
-## The best finalist, the champion, against each population, and against the styles that seem to hold against him.
-const TITLE_GAMES := 400
+## Games of the champion against each population, and against the styles that seem to hold against him.
+const TITLE_GAMES := 250
 ## A seat counts as paid from this share of the revenue; the best paid must have this much more than the next.
 const PAID := 0.05
 const AHEAD := 0.01
@@ -91,6 +91,10 @@ func _dials(runs: Array, drift: Array) -> void:
 		print(line)
 
 
+func _style(style: PackedFloat64Array) -> String:
+	return " ".join(Array(style).map(func(dial: float) -> String: return "%.2f" % dial))
+
+
 func _column(rows: Array, dial: int) -> Array:
 	return rows.map(func(row: PackedFloat64Array) -> float: return row[dial])
 
@@ -128,7 +132,7 @@ func _has_split(values: Array) -> bool:
 
 ## What rulers do, by population: the random ones all runs start from, those bred by drift, unthreatened and evolved.
 func _rulers(runs: Array[Dictionary], land: float) -> void:
-	print("%-13s %-12s %-12s %-12s %-12s %-12s %-12s %-12s" % ["", "kept share", "keys paid", "pays nobody", "revenue", "reign", "word kept", "owed/reign"])
+	print("%-13s %-12s %-12s %-12s %-12s %-12s %-12s" % ["", "kept share", "keys paid", "pays nobody", "revenue", "reign", "word kept"])
 	for kind: String in ["random", "drift", "unthreatened", "evolved"]:
 		var source := _of(runs, 0.0 if kind == "drift" else land, "evolved" if kind == "random" else kind)
 		_jobs.assign(source.map(func(run: Dictionary) -> Dictionary: return {"people": run.snaps[0 if kind == "random" else 200], "land": land}))
@@ -137,10 +141,17 @@ func _rulers(runs: Array[Dictionary], land: float) -> void:
 		Run.parallel(_watch, _jobs.size())
 		var line := "%-13s" % kind
 		for pair: Array in [["share", "rounds"], ["keys", "paying"], ["alone", "rounds"], ["revenue", "rounds"],
-				["rounds", "reigns"], ["kept", "due"], ["due", "reigns"]]:
+				["rounds", "reigns"], ["kept", "due"]]:
 			line += " %-12s" % _told(_jobs.map(func(job: Dictionary) -> float: return job[pair[0]] / maxf(job[pair[1]], 1.0)))
 		print(line)
-		if kind == "random" or kind == "evolved":
+		if kind == "evolved":
+			for i in source.size():
+				var job := _jobs[i]
+				print("    run %d: dials %s, kept %.2f, keys %.1f, reign %.1f, challenged %.0f%%" % [i, _style(source[i].means[200]),
+					job.share / job.rounds, job.keys / job.paying, job.rounds / job.reigns,
+					100.0 * mean(job.bands.map(func(band: Array) -> float: return band[1])) * job.bands.size() / job.rounds])
+		# the drifted play the same on every land
+		if kind == "evolved" or (kind == "drift" and land == 0.0):
 			_topplers()
 			_check()
 
@@ -165,11 +176,12 @@ func _watch(index: int) -> void:
 
 func _watch_round(court: Court, styles: Array[PackedFloat64Array], job: Dictionary) -> void:
 	var ruler := court.ruler
-	var force := court.force.duplicate()
+	var force := court.force
 	Bots.play_round(court, styles)
 	var pays := court.split.duplicate()
 	var share := pays[ruler]
-	var strength := force[ruler] + Court.DRIFT * (share - force[ruler])
+	force = Court.drifted(force, pays, ruler)
+	var strength := force[ruler]
 	pays[ruler] = 0.0
 	var sorted := pays.duplicate()
 	sorted.sort()
@@ -180,7 +192,7 @@ func _watch_round(court: Court, styles: Array[PackedFloat64Array], job: Dictiona
 			var place := 2 if pays[seat] < PAID else (0 if pays[seat] == sorted[3] and sorted[3] > sorted[2] + AHEAD else 1)
 			job.seats[place][0] += 1
 			job.seats[place][1] += int(court.ruler == seat)
-			job.seats[place][2] += force[seat] + Court.DRIFT * (pays[seat] - force[seat])
+			job.seats[place][2] += force[seat]
 	job.rounds += 1
 	job.share += share
 	job.alone += int(share > 1.0 - PAID)
@@ -259,57 +271,45 @@ func _runaway(finals: Array, land: float) -> void:
 	var pairs := []
 	for alone: Array in finals:
 		for crowd: Array in finals:
-			pairs.append([[alone], [crowd]])
-	var faced := _faced(pairs, PAIR_GAMES, land)
-	for i in finals.size():
-		print("    run %d alone among runs 0.. : %s" % [i, " ".join(range(finals.size()).map(func(j: int) -> String:
-			var job := faced[i * finals.size() + j]
-			return "%.2f%s" % [job.ratio, "*" if absf(job.z) > SURE and i != j else " "]))])
+			if alone != crowd:
+				pairs.append([[alone], [crowd]])
+	var apart := _faced(pairs, PAIR_GAMES, land)
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
 	var randoms := range(RANDOMS).map(func(_i: int) -> Array: return [Bots.random_style(dice)])
 	var into := _faced(randoms.map(func(style: Array) -> Array: return [[style], finals]), SCREEN_GAMES, land)
 	var among := _faced(randoms.map(func(style: Array) -> Array: return [finals, [style]]), SCREEN_GAMES, land)
-	for told: Array in [["a random style alone among the evolved", into], ["one evolved among three of a random style", among]]:
+	for told: Array in [["one run's evolved alone among another's", apart],
+			["a random style alone among the evolved", into], ["one evolved among three of a random style", among]]:
 		print("    %s: %s, beats them %d, loses %d of %d" % [told[0], _told(told[1].map(func(job: Dictionary) -> float: return job.ratio)),
 			told[1].filter(func(job: Dictionary) -> bool: return job.z > SURE).size(),
-			told[1].filter(func(job: Dictionary) -> bool: return job.z < -SURE).size(), RANDOMS])
-	_title(_finalists(randoms, into, finals, land), randoms, finals, land)
+			told[1].filter(func(job: Dictionary) -> bool: return job.z < -SURE).size(), told[1].size()])
+	_title(_champion(randoms, into, finals, land), randoms, finals, land)
 
 
-## The random styles that did best alone, played again on fresh seeds against each evolved population, both ways
-## round. Returns the one who gains most over them, both ways taken together.
-func _finalists(randoms: Array, into: Array[Dictionary], finals: Array, land: float) -> Array:
+## The champion: of the random styles that did best alone and the mean dials of each run, played on fresh seeds against
+## each evolved population, the one who gains most over them, alone among them and as three around one of them together.
+func _champion(randoms: Array, into: Array[Dictionary], finals: Array, land: float) -> Array:
 	var order := range(RANDOMS)
 	order.sort_custom(func(a: int, b: int) -> bool: return into[a].ratio > into[b].ratio)
+	var entrants := order.slice(0, FINALISTS).map(func(i: int) -> Array: return randoms[i])
+	entrants.append_array(finals.map(func(people: Array) -> Array: return [means(people)]))
 	var pairs := []
-	for i in FINALISTS:
+	for entrant: Array in entrants:
 		for final: Array in finals:
-			pairs.append_array([[[randoms[order[i]]], [final]], [[final], [randoms[order[i]]]]])
+			pairs.append_array([[[entrant], [final]], [[final], [entrant]]])
 	var faced := _faced(pairs, FINAL_GAMES, land)
-	print("    the %d best of them again: dials; alone in each population; one of each population among three of him" % FINALISTS)
-	var best := 0.0
-	var champion := []
-	for i in FINALISTS:
-		var gain := 0.0
-		var line := "    " + " ".join(Array(randoms[order[i]][0]).map(func(dial: float) -> String: return "%.2f" % dial)) + " |"
-		for way in 2:
-			for j in finals.size():
-				var job := faced[(i * finals.size() + j) * 2 + way]
-				gain += log(job.ratio) * (1 - 2 * way)
-				line += " %.2f%s" % [job.ratio, "*" if absf(job.z) > SURE else " "]
-			line += "|"
-		print(line)
-		if champion.is_empty() or gain > best:
-			best = gain
-			champion = randoms[order[i]]
-	return champion
+	var gains := range(entrants.size()).map(func(i: int) -> float:
+		return mean(range(finals.size() * 2).map(func(j: int) -> float: return log(faced[i * finals.size() * 2 + j].ratio) * (1 - j % 2 * 2))))
+	var best := gains.find(gains.max())
+	print("    the champion is %s" % ("a random style" if best < FINALISTS else "the mean dials of run %d" % (best - FINALISTS)))
+	return entrants[best]
 
 
 ## Does the champion beat everything? He meets every evolved population and every random style, alone among three of them
 ## and as three around one of them. Whoever is not behind him after a few games plays many more on fresh seeds.
 func _title(champion: Array, randoms: Array, finals: Array, land: float) -> void:
-	print("    the champion " + " ".join(Array(champion[0]).map(func(dial: float) -> String: return "%.2f" % dial)))
+	print("      his dials " + _style(champion[0]))
 	for common: bool in [false, true]:
 		var pairs := func(others: Array) -> Array: return others.map(func(other: Array) -> Array:
 			return [[other], [champion]] if common else [[champion], [other]])
@@ -323,6 +323,7 @@ func _title(champion: Array, randoms: Array, finals: Array, land: float) -> void
 		print("      %s: against each population %s; of %d random styles %d near him, %d hold on many games, %d beat him%s" % [
 			"one of them among three of him" if common else "alone among three of them",
 			" ".join(evolved.map(func(job: Dictionary) -> String: return "%.2f%s" % [job.ratio, "*" if absf(job.z) > SURE else ""])),
-			others.size(), near.size(), held.size(), beaten.size(), "" if beaten.is_empty() else ": " + " / ".join(beaten.map(func(job: Dictionary) -> String:
+			others.size(), near.size(), held.size(), beaten.size(),
+			"" if beaten.is_empty() else ": " + " / ".join(beaten.slice(0, 3).map(func(job: Dictionary) -> String:
 				var other: PackedFloat64Array = (job.alone if common else job.crowd)[0][0]
-				return " ".join(Array(other).map(func(dial: float) -> String: return "%.2f" % dial)) + " (%.2f)" % job.ratio))])
+				return _style(other) + " (%.2f)" % job.ratio))])

@@ -56,7 +56,7 @@ func _payments() -> void:
 	var court := _court(0.5)
 	court.pay([0.6, 0.4, 0.0, 0.0])
 	_near("the first revenue is whole", court.revenue, 1.0)
-	_all_near("force after a round", court.force, [0.285, 0.265, 0.225, 0.225])
+	_all_near("force after a round", court.force, [0.225, 0.325, 0.225, 0.225])
 	court.pay([0.6, 0.4, 0.0, 0.0])
 	# squares 0.36 + 0.16 = 0.52, spread 0.64, revenue 0.5 + 0.32
 	_near("the second is what the split left", court.revenue, 0.82)
@@ -65,6 +65,17 @@ func _payments() -> void:
 		court.pay([0.6, 0.4, 0.0, 0.0])
 	# a quarter, less a tenth of itself ten times: 0.25 * 0.9^10
 	_near("a shut-out seat's force", court.force[2], 0.0871696100, 1e-9)
+	_near("and the ruler's, whatever he keeps", court.force[0], 0.0871696100, 1e-9)
+	_near("all the rest is his one key's", court.force[1], 1.0 - 3.0 * 0.0871696100, 1e-9)
+	court = _court(0.0)
+	court.force = [0.4, 0.3, 0.2, 0.1]
+	court.pay([0.5, 0.3, 0.2, 0.0])
+	# a tenth of all is lost: 0.36, 0.27, 0.18, 0.09; the 0.1 is split 3 to 2
+	_all_near("two paid", court.force, [0.36, 0.33, 0.22, 0.09])
+	court.force = [0.4, 0.3, 0.2, 0.1]
+	court.pay([1.0, 0.0, 0.0, 0.0])
+	_all_near("nobody paid, so alike", court.force, [0.36, 0.27 + 0.1 / 3.0, 0.18 + 0.1 / 3.0, 0.09 + 0.1 / 3.0])
+	_all_near("he scores all he keeps", court.kept, [1.5, 0.3, 0.2, 0.0])
 	court = _court(1.0)
 	court.pay([1.0, 0.0, 0.0, 0.0])
 	court.pay([0.7, 0.3, 0.0, 0.0])
@@ -129,9 +140,9 @@ func _choices() -> void:
 	_is("stays out when it is not enough more", Bots.side(_style(0.5, 0.0, 0.0, 0.0, 0.5), 0.1, 0.14) == 0)
 	_is("defends his payer against less", Bots.side(_style(0.5, 0.0, 0.0), 0.1, 0.07) == -1)
 	_is("and nobody for nothing", Bots.side(_style(0.5, 0.0, 0.0), 0.0, 0.0) == 0)
-	# a round by hand: the ruler keeps 0.9 and pays the strongest 0.1, so force is 0.45, 0.10, 0.27, 0.18. Seat 3 alone is
-	# bold (0.4 is below what he hopes) and promises half each. To seat 1: 0.5 * 0.28 / 0.73 = 0.192, he turns; to seat 2:
-	# 0.5 * 0.45 / 0.9 = 0.25 against 0.1, but discounted by 0.9 that is no better, so he stays out. 0.28 / 0.73 = 0.384
+	# a round by hand: the ruler keeps 0.9 and pays the strongest 0.1, so force is 0.36, 0.09, 0.37, 0.18. Seat 3 alone is
+	# bold: he hopes for both and promises half each. To seat 1 that is worth 0.5 * 0.27 / 0.63 = 0.214, he turns; to seat 2
+	# 0.5 * 0.55 / 0.91 = 0.302 against 0.1, but less than that once discounted by 0.9, so he stays out
 	court = _court(0.0)
 	court.force = [0.4, 0.1, 0.3, 0.2]
 	var styles: Array[PackedFloat64Array] = [_style(0.1, 0.0, 1.0), _style(0.0, 0.0, 1.0), _style(0.0, 0.0, 1.0), _style(0.0, 0.0, 1.0)]
@@ -143,10 +154,10 @@ func _choices() -> void:
 	Bots.play_round(court, styles)
 	_is("only the bold one challenges", court.challenger == 3)
 	if court.ruler == 3:
-		_all_near("the round, won", court.force, [0.3375, 0.09 + 0.1125 * 0.09 / 0.27, 0.28, 0.18 + 0.1125 * 0.18 / 0.27])
+		_all_near("the round, won", court.force, [0.27, 0.12, 0.37, 0.24])
 		_all_near("one is owed", court.owed, [0.0, 0.5, 0.0, 0.0])
 	else:
-		_all_near("the round, lost", court.force, [0.45 + 0.0675, 0.0675, 0.28, 0.135])
+		_all_near("the round, lost", court.force, [0.4275, 0.0675, 0.37, 0.135])
 
 
 func _histories() -> void:
