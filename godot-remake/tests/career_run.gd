@@ -1,8 +1,8 @@
 extends Node
 ## Lets bands and governors evolve against each other in scripts/core/career.gd, as two populations that never mix: all
 ## play in games drawn at random, the better half of each by money are copied with small changes, a few newcomers join.
-## Controls: "drift", where chance picks the better half; "unpaid", where governors never pay tribute; "betrayed", where every band
-## given land soon turns; "alone", where a band never has a rival. What came of it is measured and printed by career_measures.gd.
+## Controls: "drift", where chance picks the better half; "unpaid", where governors never pay tribute. What came of it is
+## measured and printed by career_measures.gd.
 ## It is NOT a check: it asserts nothing, prints its tables and quits.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/career_run.tscn
@@ -12,7 +12,7 @@ const Career = preload("res://scripts/core/career.gd")
 const Measures = preload("res://tests/career_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
-const KINDS := {"evolved": 6, "drift": 12, "unpaid": 3, "betrayed": 3, "alone": 3}
+const KINDS := {"evolved": 6, "drift": 12, "unpaid": 3}
 const RIVALS := 4
 const BANDS := 80
 const GOVERNORS := 60
@@ -48,9 +48,6 @@ func _evolve(index: int) -> void:
 	run.bands = []
 	run.governors = []
 	for generation in GENERATIONS + 1:
-		if run.kind == "betrayed":
-			for style: PackedFloat64Array in bands:
-				style[Bots.BETRAY] = 1.0
 		if run.kind == "unpaid":
 			for style: PackedFloat64Array in governors:
 				style[Bots.FEAR] = 0.0
@@ -72,12 +69,11 @@ func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGen
 			for i in list.size():
 				list[i] = dice.randf()
 		return result
-	var seats := 1 if kind == "alone" else RIVALS
 	var posts := []
-	for turn in (1 if kind == "alone" else ROUNDS):
+	for turn in ROUNDS:
 		var order := Run.shuffled(BANDS, dice)
-		for first in range(0, BANDS, seats):
-			var who := order.slice(first, first + seats)
+		for first in range(0, BANDS, RIVALS):
+			var who := order.slice(first, first + RIVALS)
 			# a list of whole shuffles seats every governor equally often
 			if posts.is_empty():
 				posts = Run.shuffled(GOVERNORS, dice)
@@ -85,7 +81,7 @@ func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGen
 			posts = posts.slice(Career.PLANETS)
 			var game := Bots.play(who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
 				where.map(func(i: int) -> PackedFloat64Array: return governors[i]), dice.randi())
-			for i in seats:
+			for i in RIVALS:
 				result[0][who[i]] += game.score(i)
 			for i in Career.PLANETS:
 				result[1][where[i]] += game.kept[i]

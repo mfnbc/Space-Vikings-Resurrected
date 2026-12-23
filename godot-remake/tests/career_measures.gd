@@ -13,13 +13,9 @@ const GOVERNOR_NAMES: Array[String] = ["fear", "trust", "look", "give"]
 const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out"]
 const GAMES := 100
 const TEST_GAMES := 50
-## The share of the output that a band is supposed to ask when only a governor's mind is measured.
+## The share of the output the fixed band of the direct test asks for.
 const PLAIN_ASK := 0.1
-const DANGERS: Array[float] = [0.02, 0.05, 0.1, 0.2, 0.35, 9.0]
-const WORDS := 5
-## Raids count as near when at most one step round the ring and this many seasons old.
-const RECENT := 4
-const TAKES: Array[float] = [0.0, 0.05, 0.1, 0.18, 0.25, 0.4, 0.7, 1.0]
+const TAKES: Array[float] = [0.0, 0.1, 0.18, 0.4, 1.0]
 const RANDOMS := 100
 const SCREEN_GAMES := 24
 const FINAL_GAMES := 80
@@ -33,16 +29,16 @@ func report(runs: Array[Dictionary]) -> void:
 	var by := func(kind: String) -> Array: return runs.filter(func(run: Dictionary) -> bool: return run.kind == kind)
 	var drift: Array = by.call("drift")
 	var evolved: Array = by.call("evolved")
-	for kind: String in ["drift", "evolved", "unpaid", "betrayed", "alone"]:
+	for kind: String in ["drift", "evolved", "unpaid"]:
 		print("\nDIALS, %s (%d runs); (spread within a population); z from drift" % [kind, by.call(kind).size()])
 		_dials(by.call(kind), drift, "bands", BAND_NAMES)
 		_dials(by.call(kind), drift, "governors", GOVERNOR_NAMES)
-	_careers(evolved, drift, by.call("unpaid"), by.call("betrayed"), by.call("alone"))
-	_direct(evolved, by.call("unpaid"), by.call("alone"))
-	_ways(evolved, by.call("unpaid"), by.call("betrayed"))
+	_careers(evolved, by.call("unpaid"))
+	_direct(evolved)
+	_ways(evolved, by.call("unpaid"))
 	_runaway(evolved, "bands")
 	_runaway(evolved, "governors")
-	_chronicle(evolved[0])
+	_chronicle(evolved)
 
 
 func _told(values: Array, form: String = "%.2f") -> String:
@@ -82,11 +78,10 @@ func _do(jobs: Array) -> Array[Dictionary]:
 
 
 ## Plays "games" games of the job's "governors" and "rivals", with the style "one" in seat 0 if there is one, his word held
-## at "word" if that is given. Leaves "careers", a dictionary a band and game (only of "one" if there is one), and "cells".
+## at "word" if that is given. Leaves "careers", a dictionary a band and game (only of "one" if there is one).
 func _watch(index: int) -> void:
 	var job := _jobs[index]
 	job.careers = []
-	job.cells = {}
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([index, 7])
 	for i in job.get("games", GAMES):
@@ -99,40 +94,15 @@ func _watch(index: int) -> void:
 				for planet in Career.PLANETS:
 					game.word[planet * game.bands] = job.word
 			Bots.play_season(game, bands, governors)
-			_probe(game, bands, governors, job)
 		for band in (1 if job.has("one") else bands.size()):
 			job.careers.append(career(game, band))
-
-
-## What would each governor without a protector say to each band without land, if it asked now? Counted as [pairs, yes to what
-## the band asks, yes to PLAIN_ASK] by danger and word, and by the raids others made nearby.
-func _probe(game: Career, bands: Array, governors: Array, job: Dictionary) -> void:
-	var raids := game.history.filter(func(deed: Array) -> bool: return deed[0] >= game.season - RECENT and deed[1] in ["raid", "beaten", "betrayal"])
-	for planet in Career.PLANETS:
-		if game.holder[planet] != Career.NOBODY:
-			continue
-		for band in (1 if job.has("one") else game.bands):
-			if game.land[band] != Career.NOBODY:
-				continue
-			var danger := game.danger[planet * game.bands + band]
-			var row := 0
-			while danger >= DANGERS[row]:
-				row += 1
-			var near := raids.filter(func(deed: Array) -> bool: return deed[2] != band and Career.apart(deed[3], planet) <= 1).size()
-			var own := int(Bots.grants(governors[planet], game, planet, band, bands[band][Bots.ASK] * Bots.LAND))
-			var plain := int(Bots.grants(governors[planet], game, planet, band, PLAIN_ASK))
-			for key: String in ["%d,%d" % [row, mini(int(game.word[planet * game.bands + band] * WORDS), WORDS - 1)], "near %d" % mini(near, 5)]:
-				var cell: Array = job.cells.get_or_add(key, [0, 0, 0])
-				cell[0] += 1
-				cell[1] += own
-				cell[2] += plain
 
 
 ## A band's life, read from the history: when it first got land (-1 never), what it had done by then, the order of its firsts,
 ## its fate (an index of FATES) and its money.
 static func career(game: Career, band: int) -> Dictionary:
 	var life := {"land": -1, "raids": 0, "paid": 0, "homes": 0, "order": PackedStringArray(), "fate": 0, "score": game.score(band),
-		"seasons": 0, "struck": 0, "takes": 0.0, "plunders": 0}
+		"seasons": 0, "struck": 0, "tributes": 0}
 	var since := 0
 	for deed in game.history:
 		if deed[2] != band:
@@ -141,9 +111,7 @@ static func career(game: Career, band: int) -> Dictionary:
 		if what in ["raid", "home", "paid", "land", "turned", "dismissed"] and what not in life.order:
 			life.order.append(what)
 		life.struck += int(what == "struck")
-		if what == "raid":
-			life.takes += deed[4]
-			life.plunders += 1
+		life.tributes += int(what == "paid")
 		if life.land < 0:
 			life.raids += int(what in ["raid", "beaten"])
 			life.paid += int(what == "paid")
@@ -172,41 +140,22 @@ func _landed(careers: Array) -> Array:
 	return careers.filter(func(life: Dictionary) -> bool: return life.land >= 0)
 
 
-func _careers(evolved: Array, drift: Array, unpaid: Array, betrayed: Array, alone: Array) -> void:
-	print("\nCAREERS: a game is %d seasons, %d games a run" % [Career.SEASONS, GAMES])
-	var early := func(shown: int) -> Array: return evolved.map(func(run: Dictionary) -> Dictionary:
-		return {"rivals": run.bands[shown], "governors": run.governors[shown]})
-	var source := func(runs: Array, seats: int) -> Array: return runs.map(func(run: Dictionary) -> Dictionary:
-		return {"rivals": run.bands[LAST], "governors": run.governors[LAST], "seats": seats})
-	var told := {"random": _do(early.call(0)), "middle": _do(early.call(1)), "evolved": _do(source.call(evolved, 4)),
-		"drift": _do(source.call(drift, 4)), "unpaid": _do(source.call(unpaid, 4)), "betrayed": _do(source.call(betrayed, 4)), "alone": _do(source.call(alone, 1))}
-	print("%-9s %-11s %-11s %-11s %-11s %-11s %-11s %-11s %-11s" % ["", "get land", "season", "raids by", "tributes by", "homes by",
-		"on land", "a raid takes", "struck"])
-	for kind: String in told:
-		var line := "%-9s %-11s" % [kind, _told(told[kind].map(func(job: Dictionary) -> float: return float(_landed(job.careers).size()) / job.careers.size()))]
-		for key: String in ["land", "raids", "paid", "homes", "seasons"]:
-			line += " %-11s" % _told(told[kind].map(func(job: Dictionary) -> float: return Old.mean(_of(_landed(job.careers), key))), "%.1f")
-		line += " %-11s" % _told(told[kind].map(func(job: Dictionary) -> float:
-			return Old.mean(_of(job.careers, "takes")) / maxf(Old.mean(_of(job.careers, "plunders")), 1e-9)))
-		print(line + " " + _told(told[kind].map(func(job: Dictionary) -> float: return Old.mean(_of(job.careers, "struck")))))
-	print("seasons and counts are of the bands that got land, up to their first; seasons on land are in all")
-	for kind: String in ["random", "evolved", "unpaid"]:
-		_orders(kind, told[kind])
-	print("\nWHAT BECOMES OF THEM: share of bands, and money")
-	for kind: String in ["random", "evolved", "unpaid", "betrayed", "alone"]:
-		for fate in FATES.size():
-			var fated: Array = told[kind].map(func(job: Dictionary) -> Array:
-				return job.careers.filter(func(life: Dictionary) -> bool: return life.fate == fate))
-			var some := fated.filter(func(lives: Array) -> bool: return not lives.is_empty())
-			print("  %-9s %-18s %s  money %s" % [kind, FATES[fate],
-				_told(range(fated.size()).map(func(i: int) -> float: return float(fated[i].size()) / told[kind][i].careers.size())),
-				"-" if some.is_empty() else _told(some.map(func(lives: Array) -> float: return Old.mean(_of(lives, "score"))))])
-	var mixed := _do(evolved.map(func(run: Dictionary) -> Dictionary: return {"rivals": run.bands[0], "governors": run.governors[LAST]}))
-	_table("evolved bands, evolved governors", told.evolved, 1)
-	_table("evolved bands, evolved governors", told.evolved, 2)
-	_table("random bands, evolved governors", mixed, 2)
-	_table("unpaid world", told.unpaid, 1)
-	_table("unpaid world", told.unpaid, 2)
+func _careers(evolved: Array, unpaid: Array) -> void:
+	print("\nCAREERS: a game is %d seasons, %d games a run; the first five of bands that got land, up to their first" % [Career.SEASONS, GAMES])
+	print("%-9s" % "" + "".join(["get land", "season", "raids by", "tributes by", "homes by", "on land", "tributes", "struck", "money"].map(
+		func(name: String) -> String: return " %-11s" % name)) + " " + " / ".join(FATES))
+	var settled: Array[Dictionary] = []
+	for told: Array in [["random", evolved, 0], ["middle", evolved, 1], ["evolved", evolved, LAST], ["unpaid", unpaid, LAST]]:
+		var jobs := _do(told[1].map(func(run: Dictionary) -> Dictionary: return {"rivals": run.bands[told[2]], "governors": run.governors[told[2]]}))
+		var line := "%-9s %-11s" % [told[0], _told(jobs.map(func(job: Dictionary) -> float: return float(_landed(job.careers).size()) / job.careers.size()))]
+		for key: String in ["land", "raids", "paid", "homes", "seasons", "tributes", "struck", "score"]:
+			line += " %-11s" % _told(jobs.map(func(job: Dictionary) -> float:
+				return Old.mean(_of(_landed(job.careers) if key in ["land", "raids", "paid", "homes", "seasons"] else job.careers, key))), "%.1f")
+		print(line + " " + " / ".join(range(FATES.size()).map(func(fate: int) -> String: return _told(jobs.map(func(job: Dictionary) -> float:
+			return float(_of(job.careers, "fate").count(float(fate))) / job.careers.size())))))
+		if told[0] == "evolved":
+			settled = jobs
+	_orders("evolved", settled)
 
 
 ## In what order the bands that got land did things for the first time, all runs together.
@@ -225,45 +174,22 @@ func _orders(kind: String, jobs: Array) -> void:
 		print("  %4.1f%%  %s" % [100.0 * orders[order] / total, order])
 
 
-func _cell(jobs: Array, key: String, column: int) -> String:
-	var sums := [0, 0]
-	for job: Dictionary in jobs:
-		var cell: Array = job.cells.get(key, [0, 0, 0])
-		sums[0] += cell[0]
-		sums[1] += cell[column]
-	if sums[0] < 200:
-		return "-"
-	var some := jobs.filter(func(job: Dictionary) -> bool: return job.cells.get(key, [0])[0] >= 50)
-	return "%.0f+-%.0f (%d)" % [100.0 * sums[1] / sums[0], Old.deviation(some.map(func(job: Dictionary) -> float:
-		return 100.0 * job.cells[key][column] / job.cells[key][0])), sums[0]]
-
-
-func _table(title: String, jobs: Array, column: int) -> void:
-	print("\nWOULD HE BE GIVEN LAND? %s, asking %s; per 100 (pairs seen)" % [title, "his own price" if column == 1 else "%.2f" % PLAIN_ASK])
-	print("  %-13s" % "danger \\ word" + "".join(range(WORDS).map(func(word: int) -> String: return " %-17s" % ("%.1f-%.1f" % [word * 0.2, word * 0.2 + 0.2]))))
-	for row in DANGERS.size():
-		print("  %-13s" % ("%.2f-%.2f" % [0.0 if row == 0 else DANGERS[row - 1], minf(DANGERS[row], 1.0)])
-			+ "".join(range(WORDS).map(func(word: int) -> String: return " %-17s" % _cell(jobs, "%d,%d" % [row, word], column))))
-	print("  raids by others nearby in %d seasons:  " % RECENT + "  ".join(range(6).map(func(near: int) -> String:
-		return "%d%s: %s" % [near, "+" if near == 5 else "", _cell(jobs, "near %d" % near, column)])))
-
-
 ## One band, the mean of its run's evolved bands but asking PLAIN_ASK and never turning, set among that run's bands and
-## governors with one thing changed. "Alone" he has no rivals; "bred alone" the governors have never known any.
-func _direct(evolved: Array, unpaid: Array, alone: Array) -> void:
+## governors with one thing changed. "Alone" he has no rivals.
+func _direct(evolved: Array) -> void:
 	print("\nTHE DIRECT TEST: one fixed band, one thing changed. Asks %.2f. Got land (share of games) / season / money" % PLAIN_ASK)
 	var changes: Array[Dictionary] = []
 	for take in TAKES:
 		changes.append({"name": "takes %.2f" % take, "dial": Bots.TAKE, "value": take})
-	for leave: float in [0.0, 0.5, 1.0]:
+	for leave: float in [0.0, 1.0]:
 		changes.append({"name": "leaves when paid %.1f" % leave, "dial": Bots.LEAVE, "value": leave})
-	for word: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
+	for word: float in [0.0, 0.5, 1.0]:
 		changes.append({"name": "word held at %.2f" % word, "word": word})
-	print("  %-22s" % "" + "".join(["three rivals", "alone, same governors", "unpaid, three rivals", "unpaid, alone", "alone, bred alone"].map(
+	print("  %-22s" % "" + "".join(["three rivals", "alone"].map(
 		func(name: String) -> String: return " %-29s" % name)))
 	for change in changes:
 		var line := "  %-22s" % change.name
-		for setting: Array in [[evolved, 4], [evolved, 1], [unpaid, 4], [unpaid, 1], [alone, 1]]:
+		for setting: Array in [[evolved, 4], [evolved, 1]]:
 			var jobs := _do(setting[0].map(func(run: Dictionary) -> Dictionary:
 				var style := _mean_style(run.bands[LAST])
 				style[Bots.BETRAY] = 0.0
@@ -281,20 +207,19 @@ func _direct(evolved: Array, unpaid: Array, alone: Array) -> void:
 		print(line)
 
 
-## The same band as raider for life (it asks for all of the output, which nobody gives), as faithful settler at two prices and as traitor:
-## one of them among three evolved bands, then four alike.
-func _ways(evolved: Array, unpaid: Array, betrayed: Array) -> void:
-	print("\nRAIDER, SETTLER, TRAITOR: money of the same band (share that got land); a traitor turns after 5 seasons on average")
-	var ways := {"raider": [2.0, 0.0], "settler asks .10": [0.2, 0.0], "traitor asks .10": [0.2, 1.0],
-		"settler asks .15": [0.3, 0.0], "traitor asks .15": [0.3, 1.0]}
+## The same band as extorter for life (it asks for all of the output, which nobody gives), as faithful settler and as traitor,
+## at the price it evolved and at .15: one of them among three evolved bands, then four alike.
+func _ways(evolved: Array, unpaid: Array) -> void:
+	print("\nEXTORTER, SETTLER, TRAITOR: money of the same band (share that got land); a traitor turns after 5 seasons on average")
+	var ways := {"extorter": [2.0, 0.0], "settler, own price": [0.0, 0.0], "traitor, own price": [0.0, 1.0], "settler asks .15": [0.3, 0.0],
+		"traitor asks .15": [0.3, 1.0]}
 	print("  %-22s" % "" + "".join(ways.keys().map(func(way: String) -> String: return " %-20s" % way)))
-	for setting: Array in [["one, evolved", evolved], ["four, evolved", evolved], ["one, unpaid", unpaid], ["four, unpaid", unpaid],
-			["one, betrayed", betrayed], ["four, betrayed", betrayed]]:
+	for setting: Array in [["one, evolved", evolved], ["four, evolved", evolved], ["one, unpaid", unpaid], ["four, unpaid", unpaid]]:
 		var line := "  %-22s" % setting[0]
 		for way: Array in ways.values():
 			var jobs := _do(setting[1].map(func(run: Dictionary) -> Dictionary:
 				var style := _mean_style(run.bands[LAST])
-				style[Bots.ASK] = way[0]
+				style[Bots.ASK] = way[0] if way[0] > 0.0 else style[Bots.ASK]
 				style[Bots.BETRAY] = way[1]
 				return {"one": style, "rivals": [style] if setting[0].begins_with("four") else run.bands[LAST], "governors": run.governors[LAST]}))
 			line += " %-20s" % ("%s (%.2f)" % [_told(jobs.map(func(job: Dictionary) -> float: return Old.mean(_of(job.careers, "score")))),
@@ -384,19 +309,26 @@ const TELLING := {
 }
 
 
-## The first game, by seed, in which some band raids, is paid and gets land; told for that band, with nothing left out.
-func _chronicle(run: Dictionary) -> void:
-	var dice := RandomNumberGenerator.new()
-	for from_seed in 500:
-		dice.seed = from_seed
-		var game := Bots.play(_draw(run.bands[LAST], 4, dice), _draw(run.governors[LAST], Career.PLANETS, dice), from_seed)
+## The median settler by the season he first got land, of all bands in GAMES games shared out over the runs.
+func _chronicle(evolved: Array) -> void:
+	var settlers := []
+	for from_seed in GAMES:
+		var game := _game(evolved, from_seed)
 		for band in game.bands:
 			var life := career(game, band)
-			if life.land >= 0 and life.raids > 1 and life.paid > 0:
-				print("\nA CAREER (seed %d, band %d; chosen as the first with raids, tribute and land)" % [from_seed, band])
-				_tell(game, band)
-				return
-	print("\nNO CAREER with raids, tribute and land in 500 games")
+			if life.land >= 0:
+				settlers.append([life.land, from_seed, band])
+	settlers.sort()
+	var median: Array = settlers[settlers.size() / 2]
+	print("\nA CAREER (game %d, band %d): the median of %d settlers by season of land" % [median[1], median[2], settlers.size()])
+	_tell(_game(evolved, median[1]), median[2])
+
+
+func _game(evolved: Array, from_seed: int) -> Career:
+	var run: Dictionary = evolved[from_seed % evolved.size()]
+	var dice := RandomNumberGenerator.new()
+	dice.seed = from_seed
+	return Bots.play(_draw(run.bands[LAST], 4, dice), _draw(run.governors[LAST], Career.PLANETS, dice), from_seed)
 
 
 func _tell(game: Career, band: int) -> void:

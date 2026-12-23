@@ -57,7 +57,7 @@ func _raids() -> void:
 	game.settle(1, 3, 0.1)
 	_is("he is beaten", not game.raid(0, 3, 0.3))
 	_near("nothing is lost", game.output[3], 1.0)
-	_near("the protector has kept his word", game.word[3 * 4 + 1], 0.75)
+	_near("the protector has kept his word", game.word[3 * 4 + 1], 0.55)
 	game.force[0] = 1.0
 	game.end()
 	_near("crew leaves abroad", game.force[0], 0.95)
@@ -94,6 +94,9 @@ func _expeditions() -> void:
 		game.force[0] = SURE
 		game.raid(0, 0, part)
 		_is("an expedition for %.2f" % part, game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY) == (part > 0.18))
+		game = Career.new(1)
+		game.pay(0, 0, part, true)
+		_is("and for a payment of %.2f" % part, game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY) == (part > 0.18))
 	var caught := 0
 	for i in 3000:
 		var game := Career.new(i)
@@ -134,15 +137,18 @@ func _deals() -> void:
 	game.pay(0, 1, 0.1, true)
 	_near("the governor pays", game.kept[1], -0.1)
 	_near("the band has it", game.loot[0], 0.1)
-	_near("word kept", game.word[4], 0.75)
+	_near("word kept", game.word[4], 0.55)
 	game.pay(0, 1, 0.1, false)
-	_near("word broken", game.word[4], 0.375)
+	_near("word broken", game.word[4], 0.0)
+	for i in 3:
+		game.pay(0, 1, 0.0, true)
+	_near("three words kept mend little", game.word[4], 1.0 - 0.9 ** 3)
 	game.travel(0, 1)
 	game.settle(0, 1, 0.2)
 	game.betray(0)
 	_near("half the output", game.output[1], 0.5)
 	_near("half of that carried off", game.loot[0], 0.45)
-	_near("word broken again", game.word[4], 0.1875)
+	_near("word broken again", game.word[4], 0.0)
 	_is("he has no land", game.land[0] == Career.NOBODY and game.holder[1] == Career.NOBODY)
 
 

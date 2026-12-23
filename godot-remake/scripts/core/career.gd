@@ -21,12 +21,11 @@ const DESERT := 0.05
 const LOSS := 0.25
 const STRUCK := 0.5
 const GUARD := 0.5  ## a planet's own
-## Seasons from a raid to its expedition; the share of the output a protector takes when he turns; how far one deed moves what a
-## planet thinks of a band; what is left of a danger after a season without news.
-const EXPEDITION_LAG := 2
-const BETRAYAL := 0.5
-const LEARN := 0.5
-const FADE := 0.97
+const EXPEDITION_LAG := 2  ## seasons from a great raid or payment to the expedition; it must then find the band, and win
+const BETRAYAL := 0.5  ## the share of the output a protector takes when he turns
+const LEARN := 0.5  ## how far a loss heard of moves a danger
+const RISE := 0.1  ## how far a word kept lifts a word; a word broken is worth nothing at once
+const FADE := 0.97  ## what is left of a danger after a season without news
 
 var dice := RandomNumberGenerator.new()
 var bands: int
@@ -86,7 +85,6 @@ func help(planet: int) -> float:
 
 
 func begin() -> void:
-	# an expedition is sent on old news: it must still find the band, and win
 	var strike := GovernanceRules.WIN * GovernanceRules.order_fits_chance(SPONSOR_LY)
 	for planet in PLANETS:
 		output[planet] += BandRules.RECOVERY * (1.0 - output[planet])
@@ -115,7 +113,7 @@ func _learn(planet: int, band: int, loss: float, kept_word: float) -> void:
 	if loss >= 0.0:
 		danger[i] += LEARN * (loss - danger[i])
 	if kept_word >= 0.0:
-		word[i] += LEARN * (kept_word - word[i])
+		word[i] = word[i] + RISE * (1.0 - word[i]) if kept_word > 0.0 else 0.0
 
 
 ## Loot is put by, crew and tank are filled. Home is friendly: who cannot pay owes.
@@ -162,6 +160,8 @@ func _plunder(band: int, planet: int, part: float, what: String, kept_word: floa
 func pay(band: int, planet: int, amount: float, leaves: bool) -> void:
 	kept[planet] -= amount
 	loot[band] += amount
+	if NewsRules.response_worth(amount, SPONSOR_LY):
+		news.append([season + EXPEDITION_LAG, NOBODY, band, 0.0, 0.0])
 	history.append([season, "paid", band, planet, amount])
 	tell(planet, band, -1.0, 1.0 if leaves else 0.0)
 
