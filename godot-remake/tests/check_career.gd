@@ -21,6 +21,7 @@ func _ready() -> void:
 	_expeditions()
 	_home()
 	_deaths()
+	_protectors()
 	_hearsay()
 	_deals()
 	_choices()
@@ -196,6 +197,74 @@ func _deaths() -> void:
 	_near("the seat's first life counts", game.score(1), 0.7)
 
 
+## A sure raider gets past the protector of planet 3, a full crew: he keeps three quarters, or dies one time in four and his land is
+## empty. What he lacks costs 0.075. With 0.1 put by he pays it all. With nothing he has his tenth of the 0.8 left, 0.08, which is
+## enough too; with a share of 0.05 he has 0.04, for 0.04 / 0.3 of a crew, and the rest a season later.
+func _protectors() -> void:
+	var dead := 0
+	for i in 4000:
+		var game := Career.new(i)
+		game.travel(1, 3)
+		game.settle(1, 3, 0.05 if i % 2 == 0 else 0.1)
+		game.hoard[1] = 0.0 if i % 2 == 0 else 0.1
+		game.force[0] = SURE
+		game.travel(0, 3)
+		_is("he gets past", game.raid(0, 3, 0.2))
+		_near("the raider loses nothing", game.force[0], SURE)
+		_near("and has his loot", game.loot[0], 0.1)
+		_is("the protector is overrun", game.history.any(func(deed: Array) -> bool: return deed == [0, "overrun", 1, 3, 0.0]))
+		_near("his word is as it was", game.word[3 * 4 + 1], 0.5)
+		if not game.alive(1):
+			dead += 1
+			_is("he falls where he stood", game.history[-1] == [0, "dead", 1, 3, 0.0 if i % 2 == 0 else 0.1, 0.0])
+			_is("and his land is empty", game.holder[3] == Career.NOBODY and game.land[1] == Career.NOBODY)
+			game.end()
+			_near("so the governor has it all", game.kept[3], 0.8)
+			continue
+		_near("three quarters of him are left", game.force[1], 0.75)
+		_is("on his land", game.holder[3] == 1)
+		game.end()
+		if i % 2 == 1:
+			_near("a full crew again", game.force[1], 1.0)
+			_near("for his own money", game.hoard[1], 0.1 + 0.08 - 0.075)
+			_is("and it is told", game.history[-1].slice(0, 4) == [0, "hired", 1, 3])
+			_near("with its price", game.history[-1][4], 0.075)
+			continue
+		_near("as many as he can pay", game.force[1], 0.75 + 0.04 / 0.3)
+		_near("and he is left with nothing", game.hoard[1], 0.0)
+		var told := game.reports[3].size()
+		game.end()
+		_near("the rest a season later", game.force[1], 1.0)
+		_is("which no traveller tells", game.reports[3].size() == told)
+	for i in 8:
+		var game := Career.new(i)
+		game.travel(1, 3)
+		game.lost[1] = 0.7
+		game.force[1] = 0.8
+		game.settle(1, 3, 0.1)
+		game.hoard[1] = 1.0
+		game.end()
+		_near("whom he lacked when he got land he hires", game.force[1], 1.0)
+		_near("for the price of a fifth", game.history[-1][4], 0.06)
+		game.force[0] = SURE
+		game.raid(0, 3, 0.2)
+		if game.alive(1):
+			game.end()
+			_near("and whom a raid cost him", game.force[1], 1.0)
+			_near("for the price of a quarter", game.history[-1][4], 0.075)
+	_near("a full crew overrun dies", dead / 4000.0, 0.25, 0.03)
+	var game := Career.new(1)
+	game.force[0] = SURE
+	game.travel(0, 3)
+	game.raid(0, 3, 0.2)
+	_is("without a protector nobody is overrun", game.history.size() == 1)
+	game.travel(2, 4)
+	game.force[2] = 0.5
+	game.hoard[2] = 1.0
+	game.end()
+	_near("nobody abroad without land hires", game.force[2], 0.475)
+
+
 ## Planet 0 is raided in season 0: heard of on planet 1 a season later, across the ring and at home three later, the same in the
 ## first seat as in any. A raid by a full crew on what was heard to make 0.4 promises 2/3 of it, 2/5 beside a guard.
 func _hearsay() -> void:
@@ -268,7 +337,7 @@ func _choices() -> void:
 	_is("nobody pays a stranger", not Bots.pays([1.0, 0.0, 0.0, 0.0], game, 0, 2, 0.01))
 
 
-## All money comes from output at a season's end and from loot, and goes to refits, to expeditions and with the dead.
+## All money comes from output at a season's end and from loot, and goes to refits, to new crew, to expeditions and with the dead.
 func _histories() -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
@@ -294,7 +363,7 @@ func _histories() -> void:
 					made += 0.5 * deed[4]
 				"home":
 					made -= deed[5]
-				"struck":
+				"struck", "hired":
 					made -= deed[4]
 				"dead":
 					made -= deed[4] + deed[5]

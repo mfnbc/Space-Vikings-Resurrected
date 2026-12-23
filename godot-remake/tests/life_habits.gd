@@ -16,7 +16,7 @@ const Play = preload("res://tests/life_play.gd")
 
 const GAMES := 300
 const TWINS := 3000
-const CAUSES := {"beaten": "in a raid", "struck": "by an expedition", "home": "at home"}
+const CAUSES := {"beaten": "in a raid", "overrun": "on land", "struck": "by an expedition", "home": "at home"}
 const ALWAYS := 0.0
 const NEVER := 2.0
 const NAME := 3  ## raids won that make a name
@@ -152,7 +152,7 @@ func _ready() -> void:
 	print("%d lives each. Money in hundredths of a season (standard error), for the dead what they had put by; the share of lives" % GAMES)
 	print("that end early, their median season, and of what; median season of the first land and rule; the")
 	print("share of lives he ends richer than all rivals; the share of first challenges won; seasons ruled; what rivals asked of him as ruler")
-	print("%-38s %-12s %6s  %4s  %-10s %-30s %-10s %-10s %6s %6s %6s" % ["", "money", "rivals", "wins", "dead", " / ".join(CAUSES.values()), "land",
+	print("%-38s %-12s %6s  %4s  %-10s %-42s %-10s %-10s %6s %6s %6s" % ["", "money", "rivals", "wins", "dead", " / ".join(CAUSES.values()), "land",
 		"rule", "ruled", "first", "asked"])
 	for named: String in HABITS:
 		_dials = HABITS[named]
@@ -161,7 +161,7 @@ func _ready() -> void:
 		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_lead, GAMES, -1, true))
 		money[named] = _all("money")
 		var tried := _lives.filter(func(life: Dictionary) -> bool: return life.first >= 0)
-		print("%-38s %4.0f (%2.0f)    %6.0f  %3.0f%%  %-10s %-30s %-10s %-10s %6.1f %6s %6.1f" % [named, Measures.mean(money[named]),
+		print("%-38s %4.0f (%2.0f)    %6.0f  %3.0f%%  %-10s %-42s %-10s %-10s %6.1f %6s %6.1f" % [named, Measures.mean(money[named]),
 			Measures.deviation(money[named]) / sqrt(GAMES), Measures.mean(_all("rivals")), 100.0 * Measures.mean(_all("won")), _when("dead"),
 			" / ".join(CAUSES.keys().map(func(cause: String) -> String: return "%.0f%%" % (100.0 * _all("cause").count(cause) / GAMES))), _when("land"),
 			_when("rule"), Measures.mean(_all("ruled")), "-" if tried.is_empty() else "%.0f%%" % (100.0 * Measures.mean(

@@ -10,8 +10,8 @@ const SHOWN: Array[int] = [0, 60, 120]
 const LAST := 2
 const BAND_NAMES: Array[String] = ["take", "demand", "leave", "ask", "betray", "winter"]
 const GOVERNOR_NAMES: Array[String] = ["fear", "trust", "look", "give"]
-const CAUSES: Array[String] = ["beaten", "struck", "home"]
-const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out"]
+const CAUSES: Array[String] = ["beaten", "overrun", "struck", "home"]
+const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out", "killed on it"]
 const GAMES := 100
 const TEST_GAMES := 50
 ## The share of the output the fixed band of the direct test asks for.
@@ -71,6 +71,7 @@ func report(runs: Array[Dictionary]) -> void:
 	_careers(evolved, by.call("unpaid"))
 	_lives(evolved, by.call("unpaid"))
 	_news(evolved)
+	_guards(evolved)
 	_direct(evolved)
 	_ways(evolved, by.call("unpaid"))
 	_runaway(evolved, "bands")
@@ -115,8 +116,8 @@ func _do(jobs: Array) -> Array[Dictionary]:
 
 
 ## Plays "games" games of the job's "governors" and "rivals", with the style "one" in seat 0 if there is one, his word held
-## at "word" if that is given. Leaves "careers", a dictionary a band and game (only of "one" if there is one), and "worlds", one a
-## game. With "truth" given the bands are watched.
+## at "word" if that is given, and with the first "barren" planets giving nobody land.
+## Leaves "careers", a dictionary a band and game (only of "one" if there is one), and "worlds", one a game. With "truth" given the bands are watched.
 func _watch(index: int) -> void:
 	var job := _jobs[index]
 	job.careers = []
@@ -127,6 +128,9 @@ func _watch(index: int) -> void:
 		var bands: Array = [job.one] if job.has("one") else []
 		bands.append_array(_draw(job.rivals, job.get("seats", 4) - bands.size(), dice))
 		var governors := _draw(job.governors, Career.PLANETS, dice)
+		for planet in job.get("barren", 0):
+			governors[planet] = governors[planet].duplicate()
+			governors[planet][Bots.GIVE] = -1.0
 		var game := Career.new(dice.randi(), bands.size())
 		var watch := Watch.new(bands, governors, job.get("truth", false))
 		for season in Career.SEASONS:
@@ -141,8 +145,13 @@ func _watch(index: int) -> void:
 
 ## What happened in a game, all bands and all who took their places together: how often each deed, how many trips to a
 ## planet, what they took by raids in all, and the longest spell a planet was neither raided nor paid, mean of the planets.
+## And "guarded", the planet-seasons with a protector; raids tried on planets with one and without, and those won; what a planet
+## kept in the mean, and what the first did.
 static func world(game: Career) -> Dictionary:
-	var told := {"trips": 0, "raid": 0, "beaten": 0, "paid": 0, "refused": 0, "dead": 0, "land": 0, "struck": 0, "loss": 0.0, "peace": 0.0}
+	var told := {"trips": 0, "raid": 0, "beaten": 0, "paid": 0, "refused": 0, "dead": 0, "land": 0, "struck": 0, "loss": 0.0, "peace": 0.0,
+		"overrun": 0, "hired": 0, "guarded": 0, "tried on guard": 0, "won on guard": 0, "tried on open": 0, "won on open": 0,
+		"kept": Old.mean(Array(game.kept)), "first": game.kept[0]}
+	var held := {}  # by planet with a protector: [band, since]
 	var last := PackedInt32Array()
 	last.resize(Career.PLANETS)
 	var spells := last.duplicate()
@@ -152,11 +161,22 @@ static func world(game: Career) -> Dictionary:
 			trips[[deed[0], deed[2]]] = true
 		if deed[1] in told:
 			told[deed[1]] += 1
+		if deed[1] in ["raid", "beaten"]:
+			var on := " on guard" if held.has(deed[3]) else " on open"
+			told["tried" + on] += 1
+			told["won" + on] += int(deed[1] == "raid")
+		elif deed[1] == "land":
+			held[deed[3]] = [deed[2], deed[0]]
+		elif deed[1] in ["turned", "dismissed", "dead"] and held.has(deed[3]) and held[deed[3]][0] == deed[2]:
+			told.guarded += deed[0] - held[deed[3]][1]
+			held.erase(deed[3])
 		if deed[1] in ["raid", "paid", "betrayal"]:
 			spells[deed[3]] = maxi(spells[deed[3]], deed[0] - last[deed[3]])
 			last[deed[3]] = deed[0]
 			told.loss += deed[4] if deed[1] == "raid" else 0.0
 	told.trips = trips.size()
+	for post: Array in held.values():
+		told.guarded += game.season - post[1]
 	for planet in Career.PLANETS:
 		told.peace += float(maxi(spells[planet], game.season - last[planet])) / Career.PLANETS
 	return told
@@ -178,6 +198,7 @@ static func career(game: Career, band: int) -> Dictionary:
 			life.dead = deed[0]
 			life.cause = before
 			life.seasons += deed[0] - since if held else 0
+			life.fate = 4 if held else life.fate
 			return life
 		before = what
 		held = what == "land" or (held and what not in ["turned", "dismissed"])
@@ -274,6 +295,37 @@ func _news(evolved: Array) -> void:
 		return means[0][i][run] - means[1][i][run])))
 	for i in 3:
 		print("  %-9s" % ["old news", "truth", "by run"][i] + "".join(means[i].map(func(values: Array) -> String: return " %-11s" % _told(values))))
+
+
+## Raids on planets with a protector and without, and whether planets are better off for having one: the evolved as they are,
+## with one planet that gives nobody land, and with six.
+func _guards(evolved: Array) -> void:
+	print("\nGUARDS: raids tried in 100 seasons of a planet and the share won, with a protector and without; what befell protectors, a game")
+	var jobs: Array[Dictionary] = []
+	var rate := func(over: Callable) -> String: return _told(jobs.map(func(job: Dictionary) -> float: return over.call(func(key: String) -> float:
+		return Old.mean(_of(job.worlds, key)))))
+	var all := float(Career.PLANETS * Career.SEASONS)
+	var kept := []
+	for barren: int in [0, 1, Career.PLANETS]:
+		# in place, as `rate` holds this very list
+		jobs.assign(_do(evolved.map(func(run: Dictionary) -> Dictionary:
+			return {"rivals": run.bands[LAST], "governors": run.governors[LAST], "barren": barren})))
+		kept.append("  %-28s %-13s %-13s %-13s" % [["as they are", "the first gives no land", "none gives land"][barren if barren < 2 else 2],
+			rate.call(func(of: Callable) -> float: return of.call("first")), rate.call(func(of: Callable) -> float: return of.call("kept")),
+			rate.call(func(of: Callable) -> float: return of.call("guarded") / all)])
+		if barren > 0:
+			continue
+		print("  guarded %s of the time; tried on guarded %s, on open %s; won on guarded %s, on open %s" % [
+			rate.call(func(of: Callable) -> float: return of.call("guarded") / all),
+			rate.call(func(of: Callable) -> float: return 100.0 * of.call("tried on guard") / of.call("guarded")),
+			rate.call(func(of: Callable) -> float: return 100.0 * of.call("tried on open") / (all - of.call("guarded"))),
+			rate.call(func(of: Callable) -> float: return of.call("won on guard") / of.call("tried on guard")),
+			rate.call(func(of: Callable) -> float: return of.call("won on open") / of.call("tried on open"))])
+		print("  tried a game on guarded %s, on open %s; protectors overrun %s, who hired new crew %s" % ["tried on guard", "tried on open",
+			"overrun", "hired"].map(func(key: String) -> String: return rate.call(func(of: Callable) -> float: return of.call(key))))
+	print("  %-28s %-13s %-13s %-13s" % ["a planet kept in a game", "the first", "mean", "guarded"])
+	for line: String in kept:
+		print(line)
 
 
 ## In what order the bands that got land did things for the first time, all runs together.
@@ -421,6 +473,8 @@ const TELLING := {
 	"paid": "is paid %d%% of a season's output by %s to go away.",
 	"land": "is given land on %s, with %d%% of all it makes, to keep others out.",
 	"defended": "drives another band off from %s.",
+	"overrun": "fails to keep raiders off %s and loses a quarter of its crew.",
+	"hired": "on %s takes on new crew for %d%% of a season's output.",
 	"turned": "turns on %s, which had given it land.",
 	"betrayal": "sacks %s from inside: %d%% of the output is gone.",
 	"dismissed": "is told by %s that it is no longer needed, and loses its land.",

@@ -30,7 +30,9 @@ const LEARNT := {
 	"heal": "A planet regrows 1/20 of what it lacks each season.",
 	"quiet": "Any raid or tribute over 18 brings an expedition. 18 or less does not.",
 	"tribute": "A planet pays up to what it fears to lose, so first it must fear you.",
-	"share": "Land is a share of all it makes, for keeping others out.",
+	"share": "Land is a share of all it makes, for keeping others out. A raid that gets
+   past you costs you a quarter of your crew, and may wipe you out as a lost raid
+   does. Your money hires as many new men at the price at home.",
 	"court": "Your crew is your force at court. Those the ruler pays grow, others
    shrink. The governor sends you away once you are not worth your share.
    To turn on the planet next season, sack it and raid again, type turn at any
@@ -79,6 +81,8 @@ func live(from_seed: int) -> Life:
 			if deed[1] in ["betrayal", "left"] and deed[2] == Life.YOU:
 				_say("  Your band %s" % Measures.sentence(deed, Measures.TELLING.merged(CHRONICLE)))
 				_warn(deed)
+			if deed[2] == Life.YOU and deed[1] == "overrun" and not game.alive(Life.YOU):
+				_say("  Your band %s" % Measures.sentence(deed, Measures.TELLING))
 			if deed[1] == "dead" and deed[2] == Life.YOU:
 				_say("  Your band %s" % (Measures.STRANDED if deed[3] == Career.HOME else Measures.sentence(deed, Measures.TELLING)))
 		if not game.alive(Life.YOU):
@@ -189,8 +193,10 @@ func turn(life: Life) -> void:
 
 
 func _go_home(life: Life) -> void:
+	var since := life.game.history.size()
 	life.go_home()
-	_say("  Home: %.0f loot put by, less %.0f for crew and fuel." % [100.0 * life.game.history[-1][4], 100.0 * life.game.history[-1][5]])
+	var deed: Array = life.game.history[since]
+	_say("  Home: %.0f loot put by, less %.0f for crew and fuel." % [100.0 * deed[4], 100.0 * deed[5]])
 
 
 ## What a planet or its ruler thinks of a band, as exactly as its governor knows it.
@@ -237,10 +243,13 @@ func _arrive(life: Life) -> void:
 
 
 func _raid(life: Life, amount: float) -> void:
+	var since := life.game.history.size()
 	if life.raid(amount):
-		var loss: float = life.game.history[-1][4]
-		_say("  You win: it loses %.0f, and you carry off %.0f." % [100.0 * loss, 100.0 * BandRules.LOOT_KEPT * loss])
-		_warn(life.game.history[-1])
+		var deeds := life.game.history.slice(since)
+		_say("  You win: it loses %.0f, and you carry off %.0f." % [100.0 * deeds[0][4], 100.0 * BandRules.LOOT_KEPT * deeds[0][4]])
+		for deed: Array in deeds.slice(1):
+			_say("  %s %s" % [called(life.game, deed[2], deed[0]), Measures.sentence(deed, Measures.TELLING)])
+		_warn(deeds[0])
 	elif life.game.alive(Life.YOU):
 		_say("  You are beaten off and lose a quarter of your crew.")
 	else:
@@ -284,6 +293,10 @@ func at_court(life: Life, pot: float, since: int) -> void:
 			_say("  %s %s" % [called(game, deed[2], deed[0]), Measures.sentence(deed, Measures.TELLING)])
 			if deed[1] == "beaten" and game.holder[life.planet] == Life.YOU:
 				_say("  Your crew stood with the guard.")
+		elif deed[3] == life.planet and deed[1] == "overrun":
+			_say("  Your crew stood with the guard and lost a quarter of its men.")
+		elif deed[3] == life.planet and deed[1] == "hired":
+			_say("  You take on new crew for %.0f." % (100.0 * deed[4]))
 	var guard := game.holder[life.planet]
 	_say("  %s made %.0f%s. The court has %.0f to split." % [PLACES[life.planet], 100.0 * game.output[life.planet], "" if guard == Career.NOBODY
 		else ", and %.0f went to %s for guarding it" % [100.0 * game.share[life.planet] * game.output[life.planet], called(game, guard, game.season)], 100.0 * pot])

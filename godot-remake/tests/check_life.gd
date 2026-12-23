@@ -76,6 +76,7 @@ var _checked := 0
 func _ready() -> void:
 	_seats()
 	_sent_away()
+	_overrun()
 	_twins()
 	_lives()
 	print("life: %d checked, %d wrong" % [_checked, _bad])
@@ -157,6 +158,83 @@ func _sent_away() -> void:
 		return deed[2] == Life.YOU and deed[1] in ["raid", "beaten"] and deed[3] != 2))
 
 
+## Band 1 gets past the person at his court on planet 2. His seat, a quarter of the court's force, loses a quarter of itself and then
+## has the men he hires: all with 1 put by, 0.05 of a crew with 0.015, none with nothing. One time in four he dies there. A seat
+## worth two crews loses a quarter too, and its hired men join it.
+func _overrun() -> void:
+	var dead := 0
+	for i in 400:
+		var life := Life.new(i)
+		var game := life.game
+		game.danger.fill(0.9)
+		game.word.fill(1.0)
+		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
+		life.go(2)
+		_is("he has land", life.ask_land(0.01))
+		game.force[1] = SURE
+		game.travel(1, 2)
+		_is("they get past him", game.raid(1, 2, 0.3))
+		if not game.alive(Life.YOU):
+			dead += 1
+			_is("his land is empty", game.holder[2] == Career.NOBODY)
+			life.play_season(Habits.Habit.new([]))
+			_is("and his seat", life.court == null and life.planet == Career.NOBODY and not life.rules())
+			continue
+		if i % 4 == 0:
+			life.court.force[life.seat] = 0.5
+		var money: float = [1.0, 0.015, 0.0][i % 3]
+		game.hoard[Life.YOU] = money
+		game.share[2] = 0.0
+		game.end()
+		life._feel()
+		var hired: float = [0.25, 0.05, 0.0][i % 3]
+		_near("his crew", game.force[Life.YOU], 0.75 + hired)
+		_near("his seat", life.court.force[life.seat], (0.375 if i % 4 == 0 else 0.1875) + hired / 4.0)
+		_near("his money", game.hoard[Life.YOU], money - 0.3 * hired)
+		life._feel()
+		_near("and only once", life.court.force[life.seat], (0.375 if i % 4 == 0 else 0.1875) + hired / 4.0)
+	# what the court wore away stays away: of 0.8 of a crew a raid leaves 0.6, and he hires back 0.2
+	for i in 8:
+		var life := Life.new(i)
+		var game := life.game
+		game.danger.fill(0.9)
+		game.word.fill(1.0)
+		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
+		life.go(2)
+		life.ask_land(0.01)
+		game.hoard[Life.YOU] = 1.0
+		life.court.force[life.seat] = 0.2
+		game.force[Life.YOU] = life._crew()
+		game.end()
+		life._feel()
+		_near("a seat worn by the court hires nobody", life.court.force[life.seat], 0.2)
+		_near("nor pays", game.hoard[Life.YOU], 1.0 + 0.01)
+		game.force[1] = SURE
+		game.raid(1, 2, 0.3)
+		if game.alive(Life.YOU):
+			game.end()
+			life._feel()
+			_near("a raid's dead are replaced and no more", life.court.force[life.seat], 0.2)
+	# who comes with 0.8 of a crew has a fifth of the court, hires the rest the same season, and nobody for what the court then wears
+	var late := Life.new(3)
+	late.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
+	late.game.danger.fill(0.9)
+	late.game.word.fill(1.0)
+	late.go(2)
+	late.game.force[Life.YOU] = 0.8
+	late.game.hoard[Life.YOU] = 1.0
+	_is("he comes short and has land", late.ask_land(0.01))
+	_near("a fifth of the court", late.court.force[late.seat], 0.2)
+	for season in 2:
+		late.game.end()
+		late._feel()
+		_near("then a quarter, then what the court left him", late.court.force[late.seat], [0.25, 0.225][season])
+		_near("paid for once", late.game.hoard[Life.YOU], 1.0 - 0.06 + 0.01 * (season + 1))
+		late.court.force[late.seat] = 0.225
+		late.game.force[Life.YOU] = late._crew()
+	_near("one in four dies at court", dead / 400.0, 0.25, 0.08)
+
+
 ## A person who makes by hand the moves a style would is, deed for deed, a band with that style, until he has land or is dead.
 func _twins() -> void:
 	var ends := {"land": 0, "dead": 0, "neither": 0}
@@ -206,7 +284,8 @@ func _lives() -> void:
 		most = maxi(most, first.most)
 		first.free()
 		again.free()
-	for what: String in ["raid", "beaten", "paid", "refused", "struck", "home", "land", "defended", "rule", "fell", "failed", "turned", "dismissed", "dead"]:
+	for what: String in ["raid", "beaten", "paid", "refused", "struck", "home", "land", "defended", "rule", "fell", "failed", "turned", "dismissed",
+			"dead", "overrun", "hired"]:
 		_is("a life has seen: " + what, seen.has(what))
 	for part in 3:
 		print("  %-8s %4d seasons in %d lives, %.2f answers a season" % [PARTS[part], seasons[part], LIVES, float(tally[part]) / seasons[part]])
@@ -221,7 +300,7 @@ func _lead(from_seed: int) -> Scripted:
 	return play
 
 
-## What all have is what was made and carried off, less refits, what expeditions took, and what uneven courts never made.
+## What all have is what was made and carried off, less refits, new crew, what expeditions took, and what uneven courts never made.
 func _money(life: Life) -> void:
 	var game := life.game
 	var made := 0.0
@@ -233,7 +312,7 @@ func _money(life: Life) -> void:
 			if deed[0] == season and deed[1] in ["raid", "betrayal"]:
 				output[deed[3]] -= deed[4]
 				made += 0.5 * deed[4]
-			elif deed[0] == season and deed[1] in ["home", "struck"]:
+			elif deed[0] == season and deed[1] in ["home", "struck", "hired"]:
 				made -= deed[5 if deed[1] == "home" else 4]
 			elif deed[0] == season and deed[1] == "dead":
 				made -= deed[4] + deed[5]

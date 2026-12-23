@@ -5,6 +5,8 @@ extends RefCounted
 ## The bridge between the two games:
 ##   Crew: a full crew is a quarter of the court's force, one seat's worth; the three others share the rest alike.
 ##   Back: his seat's force in quarters is his crew on the planet and when he leaves; above one crew does not count.
+##     What his crew loses to raids and expeditions his seat loses, and the men he hires as protector join it.
+##     What the court wears away he cannot hire back: money buys no force there.
 ##   Time: one round of the court a season, after the raids of the season, from the season after he got land.
 ##   Money: the court splits what the planet made, less the protector's share and tribute paid, times the court's revenue.
 ##   Land: his share comes off the top as before, whoever rules, for as long as he holds the post of protector.
@@ -34,6 +36,7 @@ var planet := Career.NOBODY
 ## Money his planet never made, as its rulers split unevenly.
 var wasted := 0.0
 
+var _felt := 0  # how much of the history his seat has felt
 var _styles: Array[PackedFloat64Array] = []
 var _player: Object
 
@@ -73,8 +76,10 @@ func play_season(player: Object) -> void:
 	Bots.play_season(game, [self] + rivals, over)
 	if not game.alive(YOU):
 		_rise()
-	elif sat != null and court == sat:
-		_hold_court(since)
+	elif court != null:
+		_feel()
+		if court == sat:
+			_hold_court(since)
 	_player = null
 
 
@@ -164,6 +169,7 @@ func _sit() -> void:
 	var his := game.force[YOU] / Court.SEATS
 	for other in Court.SEATS:
 		court.force[other] = his if other == seat else (1.0 - his) / (Court.SEATS - 1)
+	_felt = game.history.size()
 
 
 func _rise() -> void:
@@ -176,14 +182,22 @@ func _crew() -> float:
 	return minf(1.0, court.force[seat] * Court.SEATS)
 
 
+## What the season did to his crew it does to his seat.
+func _feel() -> void:
+	for deed in game.history.slice(_felt):
+		if deed[2] == YOU and deed[1] in ["struck", "overrun"]:
+			court.force[seat] *= Career.STRUCK if deed[1] == "struck" else 1.0 - Career.LOSS
+		elif deed[2] == YOU and deed[1] == "hired":
+			court.force[seat] += deed[4] / Career.CREW_PRICE / Court.SEATS
+	_felt = game.history.size()
+
+
 ## The season's money and the court's round. Career.end gave the governor all but the protector's share: of that the court
 ## makes what an uneven split leaves of it, and he is paid as the ruler splits.
 func _hold_court(since: int) -> void:
 	var pot := game.output[planet] * (1.0 - (game.share[planet] if game.holder[planet] != Career.NOBODY else 0.0))
 	for deed in game.history.slice(since):
 		pot -= deed[4] if deed[1] == "paid" and deed[3] == planet else 0.0
-		if deed[1] == "struck" and deed[2] == YOU:
-			court.force[seat] *= Career.STRUCK
 	pot = maxf(pot, 0.0)
 	_player.at_court(self, pot, since)
 	var ruler := court.ruler

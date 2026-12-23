@@ -4,6 +4,8 @@ extends RefCounted
 ## Money is in seasons of one planet's full output. Who chooses is in career_bots.gd. Held by tests/check_career.gd.
 ## A band sets out with a full crew, a full tank, no money and no name. Nobody lends to it, it knows only what has reached the
 ## place it is at, and it can end; then another sets out in its seat, a stranger. One set of rules for all, persons too.
+## Whoever loses a raid, attacker or protector, loses the same. A protector fills his crew as at home, with his
+## own money, but for what a court wore away (life.gd).
 
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
@@ -18,7 +20,7 @@ const SPONSOR_LY := 30.0
 const HOME_LY := 15.0
 const HOME_LATE := 3  ## seasons news takes home, as long as to the far side of the ring; also until a dead band is replaced
 const TANK := 62.0
-## A full crew is a force of 1: its price, the parts that leave in a season abroad, die in a beaten raid, die in an expedition.
+## A full crew is a force of 1: its price, the parts that leave in a season abroad, die in a lost raid, die in an expedition.
 const CREW_PRICE := 0.3
 const DESERT := 0.05
 const LOSS := 0.25
@@ -43,6 +45,8 @@ var hoard: PackedFloat64Array
 var place: PackedInt32Array
 var land: PackedInt32Array
 var due: PackedInt32Array
+## The crew a protector may hire: what he lacked when he got land and lost to raids and expeditions since, less whom he hired.
+var lost: PackedFloat64Array
 ## What band b knows of planet p, at b * PLANETS + p, and by planet all that was ever told of it: {"season", "output", "holder",
 ## "upto" (how much of the history had happened)}. A planet where something happened is told of as it was at the season's end.
 var heard: Array[Dictionary] = []
@@ -57,7 +61,8 @@ var danger: PackedFloat64Array
 var word: PackedFloat64Array
 ## Under way: [season due, planet, band, loss or -1, word or -1]. Planet NOBODY: an expedition.
 var news: Array[Array] = []
-## Everything that happened: [season, what, band, planet, amount], and after "home" the cost of the refit. After "dead" the
+## Everything that happened: [season, what, band, planet, amount], and after "home" the cost of the refit. A protector is
+## "overrun" when a raid gets past him, and the amount of "hired" is what he paid for new crew. After "dead" the
 ## amounts are what he had put by, which his kin keep, and what was lost with him. Neither comes back into the game.
 var history: Array[Array] = []
 
@@ -71,6 +76,7 @@ func _init(from_seed: int, of_bands: int = 4) -> void:
 	fuel = _row(bands, TANK)
 	loot = _row(bands, 0.0)
 	hoard = _row(bands, 0.0)
+	lost = _row(bands, 0.0)
 	place = PackedInt32Array(Array(_row(bands, HOME)))
 	land = PackedInt32Array(Array(_row(bands, NOBODY)))
 	due = PackedInt32Array(Array(_row(bands, -1.0)))
@@ -126,8 +132,9 @@ func alive(band: int) -> bool:
 	return due[band] <= season
 
 
-## A beaten band keeps `part` of its crew, and is wiped out with a chance of what it then lacks of a full one.
+## A band that lost keeps `part` of its crew, and is wiped out with a chance of what it then lacks of a full one.
 func _lose(band: int, part: float) -> void:
+	lost[band] += (1.0 - part) * force[band]
 	force[band] *= part
 	if dice.randf() < 1.0 - force[band]:
 		_die(band)
@@ -193,18 +200,24 @@ func _learn(planet: int, band: int, loss: float, kept_word: float) -> void:
 		word[i] = word[i] + RISE * (1.0 - word[i]) if kept_word > 0.0 else 0.0
 
 
+## Hires the `missing` part of a full crew, as far as `purse` goes. Returns the cost.
+func _hire(band: int, missing: float, purse: float) -> float:
+	var hire := minf(missing, maxf(purse, 0.0) / CREW_PRICE)
+	force[band] += hire
+	return hire * CREW_PRICE
+
+
 ## Loot is put by, then the tank and after it the crew are filled as far as his money goes. A band without the fuel to go out
 ## and come back breaks up.
 func go_home(band: int) -> void:
 	fuel[band] -= HOME_LY
 	var purse := hoard[band] + loot[band]
 	var fill := minf(TANK - fuel[band], purse / NewsRules.ENERGY_PRICE)
-	var hire := minf(1.0 - force[band], maxf(purse - fill * NewsRules.ENERGY_PRICE, 0.0) / CREW_PRICE)
-	var cost := minf(fill * NewsRules.ENERGY_PRICE + hire * CREW_PRICE, purse)
+	var refuel := fill * NewsRules.ENERGY_PRICE
+	var cost := minf(refuel + _hire(band, 1.0 - force[band], purse - refuel), purse)
 	history.append([season, "home", band, HOME, loot[band], cost])
 	hoard[band] = purse - cost
 	loot[band] = 0.0
-	force[band] += hire
 	fuel[band] += fill
 	place[band] = HOME
 	hear(band)
@@ -219,10 +232,15 @@ func travel(band: int, planet: int) -> void:
 	look(band)
 
 
-## The band tries to take `part` of the output. Returns whether it could.
+## The band tries to take `part` of the output. Whoever loses, it or the protector, loses crew. Returns whether it could.
 func raid(band: int, planet: int, part: float) -> bool:
 	if dice.randf() < chance(force[band], help(planet)):
-		return _plunder(band, planet, part, "raid", -1.0)
+		_plunder(band, planet, part, "raid", -1.0)
+		var guard := holder[planet]
+		if guard != NOBODY:
+			history.append([season, "overrun", guard, planet, 0.0])
+			_lose(guard, 1.0 - LOSS)
+		return true
 	history.append([season, "beaten", band, planet, 0.0])
 	if holder[planet] != NOBODY:
 		history.append([season, "defended", holder[planet], planet, 0.0])
@@ -231,7 +249,7 @@ func raid(band: int, planet: int, part: float) -> bool:
 	return false
 
 
-func _plunder(band: int, planet: int, part: float, what: String, kept_word: float) -> bool:
+func _plunder(band: int, planet: int, part: float, what: String, kept_word: float) -> void:
 	var loss := part * output[planet]
 	output[planet] -= loss
 	loot[band] += BandRules.LOOT_KEPT * loss
@@ -239,7 +257,6 @@ func _plunder(band: int, planet: int, part: float, what: String, kept_word: floa
 	tell(planet, band, loss, kept_word)
 	if NewsRules.response_worth(loss, SPONSOR_LY):
 		news.append([season + EXPEDITION_LAG, NOBODY, band, 0.0, 0.0])
-	return true
 
 
 ## The governor pays; whether the band then `leaves` is what its word is worth.
@@ -256,6 +273,7 @@ func settle(band: int, planet: int, part: float) -> void:
 	holder[planet] = band
 	share[planet] = part
 	land[band] = planet
+	lost[band] = 1.0 - force[band]
 	history.append([season, "land", band, planet, part])
 
 
@@ -288,6 +306,14 @@ func end() -> void:
 	stirred.erase(HOME)
 	for planet: int in stirred:
 		reports[planet].append(_report(planet))
+	# travellers do not tell of what comes after this
+	for band in bands:
+		lost[band] = clampf(1.0 - force[band], 0.0, lost[band])  # who has a full crew misses nobody
+		if land[band] != NOBODY and lost[band] > 1e-9 and hoard[band] > 0.0:
+			var cost := minf(_hire(band, lost[band], hoard[band]), hoard[band])
+			hoard[band] -= cost
+			lost[band] -= cost / CREW_PRICE
+			history.append([season, "hired", band, land[band], cost])
 	_reported = history.size()
 	season += 1
 	for band in bands:
