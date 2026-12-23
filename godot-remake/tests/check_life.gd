@@ -1,6 +1,6 @@
 extends Node
 ## Holds scripts/core/life.gd and the chart of life_play.gd: what the bridge between career and court keeps, that the chart
-## tells only what has been heard, and that the same answers give the same life. Lives are led by answers drawn at random.
+## tells only what ships have brought, and that the same answers give the same life. Lives are led by answers drawn at random.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/check_life.tscn
 
@@ -97,24 +97,33 @@ func _is(what: String, ok: bool) -> void:
 		print("WRONG ", what)
 
 
-## Whatever is true of the planets he is not at, changed, leaves the chart as it is.
+## Whatever happens on the planets he is not at leaves the chart as it is.
 func _chart_is_blind(play: Play, life: Life) -> void:
 	var game := life.game
 	var before := play.chart(life)
 	var output := game.output.duplicate()
-	var holder := game.holder.duplicate()
-	var history := game.history.duplicate()
 	for planet in Career.PLANETS:
 		if planet != game.place[Life.YOU]:
 			game.output[planet] = 0.123
-			game.holder[planet] = 2
-			game.history.append([game.season, "raid", 3, planet, 0.77])
+			game.write("raid", 3, planet, 0.77)
 	for line in before.split("\n"):
 		_is("a row fits: " + line, line.length() <= Play.WIDE)
-	_is("the chart shows only what was heard", play.chart(life) == before)
+	_is("the chart shows only what ships have brought", play.chart(life) == before)
 	game.output = output
-	game.holder = holder
-	game.history = history
+	for planet in Career.PLANETS:
+		if planet != game.place[Life.YOU]:
+			game.ledgers[planet].pop_back()
+			game.books[planet][planet] -= 1
+			game.deeds[3].pop_back()
+			game.history.pop_back()
+
+
+## Planet `at` knows the person for terrible raids and for a man of his word.
+func _make_name(game: Career, at: int) -> void:
+	for i in 60:
+		game.write("defended", Life.YOU, at)
+	for i in 8:
+		game.write("raid", Life.YOU, at, 0.9)
 
 
 ## His crew becomes his seat's force and his seat's force his crew.
@@ -124,8 +133,7 @@ func _seats() -> void:
 		var game := life.game
 		game.travel(Life.YOU, 2)
 		game.force[Life.YOU] = crew
-		game.danger.fill(0.9)
-		game.word.fill(1.0)
+		_make_name(game, 2)
 		_is("he is given land", life.ask_land(0.01) and game.holder[2] == Life.YOU)
 		_near("a quarter a crew", life.court.force[life.seat], crew / 4.0)
 		_near("one in all", _sum(life.court.force), 1.0)
@@ -134,25 +142,25 @@ func _seats() -> void:
 		_near("he leaves with his crew", game.force[Life.YOU], crew)
 		_is("and without land", life.court == null and game.land[Life.YOU] == Career.NOBODY and game.holder[2] == Career.NOBODY)
 		_near("having sacked it as any band does", game.output[2], 0.5)
-		_near("and broken his word", game.word[2 * game.bands], 0.0)
+		_near("and broken his word", game.opinion(2, Life.YOU)[1], 0.0)
 	var life := Life.new(3)
 	life.game.force[Life.YOU] = SURE
 	life.go(0)
 	life.raid(0.18)
 	_near("18 is 18", life.game.history[-1][4], 0.18, 1e-8)
-	_is("and brings nobody", not life.game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY))
+	_is("and brings nobody", life.game.hunts.is_empty())
 
 
 ## A governor who gives nothing keeps nobody: the person is out before he acts, his seat with his land, and roams that season.
 func _sent_away() -> void:
 	var life := Life.new(3)
 	var person := Habits.Habit.new([1.0, true, 999, 0.0, Habits.NEVER])
-	life.game.danger.fill(0.9)
+	_make_name(life.game, 2)
 	life.go(2)
 	_is("he has land", life.ask_land(0.01))
 	life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 	life.play_season(person)
-	_is("and is told to go", life.game.history.any(func(deed: Array) -> bool: return deed == [0, "dismissed", Life.YOU, 2, 0.0]))
+	_is("and is told to go", life.game.history.any(func(deed: Array) -> bool: return deed.slice(0, 4) == [0, "dismissed", Life.YOU, 2]))
 	_is("from the court too", life.court == null and life.game.land[Life.YOU] == Career.NOBODY)
 	_is("and raids elsewhere at once", life.game.history.any(func(deed: Array) -> bool:
 		return deed[2] == Life.YOU and deed[1] in ["raid", "beaten"] and deed[3] != 2))
@@ -166,8 +174,7 @@ func _overrun() -> void:
 	for i in 400:
 		var life := Life.new(i)
 		var game := life.game
-		game.danger.fill(0.9)
-		game.word.fill(1.0)
+		_make_name(game, 2)
 		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
 		life.go(2)
 		_is("he has land", life.ask_land(0.01))
@@ -197,8 +204,7 @@ func _overrun() -> void:
 	for i in 8:
 		var life := Life.new(i)
 		var game := life.game
-		game.danger.fill(0.9)
-		game.word.fill(1.0)
+		_make_name(game, 2)
 		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
 		life.go(2)
 		life.ask_land(0.01)
@@ -218,8 +224,7 @@ func _overrun() -> void:
 	# who comes with 0.8 of a crew has a fifth of the court, hires the rest the same season, and nobody for what the court then wears
 	var late := Life.new(3)
 	late.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
-	late.game.danger.fill(0.9)
-	late.game.word.fill(1.0)
+	_make_name(late.game, 2)
 	late.go(2)
 	late.game.force[Life.YOU] = 0.8
 	late.game.hoard[Life.YOU] = 1.0
@@ -255,9 +260,7 @@ func _twins() -> void:
 		for i in mini(game.history.size(), life.game.history.size()):
 			var one: Array = life.game.history[i]
 			_is("the same deed", one.slice(0, 4) == game.history[i].slice(0, 4) and absf(one[4] - game.history[i][4]) < 1e-6)
-		for i in game.heard.size():
-			_is("the same news", life.game.heard[i].season == game.heard[i].season and life.game.heard[i].holder == game.heard[i].holder
-				and absf(life.game.heard[i].output - game.heard[i].output) < 1e-6)
+		_is("the same books", life.game.books == game.books)
 		for band in game.bands:
 			_near("the same money", life.game.score(band), game.score(band), 1e-6)
 	print("  %d lives as a rival's twin, the same to the first of: %s" % [4 * LIVES, ends])

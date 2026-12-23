@@ -66,7 +66,6 @@ static func play_season(game: Career, bands: Array, governors: Array) -> void:
 static func act(game: Career, band: int, bands: Array, governors: Array) -> void:
 	if not game.alive(band):
 		return
-	game.look(band)
 	if bands[band] is Object:
 		bands[band].act(game, band)
 		return
@@ -84,15 +83,14 @@ static func act(game: Career, band: int, bands: Array, governors: Array) -> void
 	if open and _granted(governors[planet], game, planet, band, style[ASK] * LAND):
 		game.settle(band, planet, style[ASK] * LAND)
 		return
-	if game.danger[planet * game.bands + band] > style[DEMAND] * FEARED:
+	if game.opinion(planet, game.names[band])[0] > style[DEMAND] * FEARED:
 		var ask := BandRules.LOOT_KEPT * style[TAKE] * game.output[planet]
 		if _paid(governors[planet], game, planet, band, ask):
-			var leaves := game.dice.randf() < style[LEAVE]
-			game.pay(band, planet, ask, leaves)
-			if leaves:
+			game.pay(band, planet, ask)
+			if game.dice.randf() < style[LEAVE]:
 				return
 		else:
-			game.history.append([game.season, "refused", band, planet, ask])
+			game.write("refused", game.names[band], planet, ask)
 	game.raid(band, planet, style[TAKE])
 
 
@@ -104,7 +102,7 @@ static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: 
 	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
 
 
-## Of two other planets drawn at random, the one where a raid promises more by what he has heard.
+## Of two other planets drawn at random, the one where a raid promises more by what is known where he is.
 static func target(game: Career, band: int) -> int:
 	var one := game.dice.randi_range(0, Career.PLANETS - 1)
 	var two := (one + game.dice.randi_range(1, Career.PLANETS - 1)) % Career.PLANETS
@@ -114,21 +112,20 @@ static func target(game: Career, band: int) -> int:
 
 
 static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int, ask: float) -> bool:
-	return ask <= 2.0 * style[FEAR] * game.danger[planet * game.bands + band] * Career.chance(game.force[band], game.help(planet))
+	return ask <= 2.0 * style[FEAR] * game.opinion(planet, game.names[band])[0] * Career.chance(game.force[band], game.help(planet))
 
 
 ## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
-## away. He takes it that a band comes by once in as many seasons as there are planets, that harm heals by RECOVERY, and that
-## the bands he cannot see have full crews.
+## away: of all named in the planet's book that it does not say are dead. He takes it that a band comes by once in as many
+## seasons as there are planets, that harm heals by RECOVERY, and that the bands he cannot see have full crews.
 static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float) -> bool:
 	if part > style[GIVE] * LAND:
 		return false
 	var crew := game.force[band]
-	var danger := game.danger
-	var row := planet * game.bands
-	var harm := danger[row + band] * Career.chance(crew, 0.0)
-	for other in game.bands:
-		if other != band:
-			harm += danger[row + other] * (Career.chance(1.0, 0.0) - Career.chance(1.0, crew))
+	var known := game.opinion(planet, game.names[band])
+	var harm := known[0] * Career.chance(crew, 0.0)
+	for who in game.deeds.size():
+		if who != game.names[band]:
+			harm += game.opinion(planet, who)[0] * (Career.chance(1.0, 0.0) - Career.chance(1.0, crew))
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
-	return pow(game.word[row + band], 2.0 * style[TRUST]) * harm * lasting / Career.PLANETS > part
+	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting / Career.PLANETS > part

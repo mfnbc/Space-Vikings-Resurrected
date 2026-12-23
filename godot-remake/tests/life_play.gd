@@ -12,7 +12,7 @@ const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
 const Life = preload("res://scripts/core/life.gd")
 const Measures = preload("res://tests/career_measures.gd")
 
-## The rival bands in the order they set out from each seat: the first three, then those who take the places of the dead.
+## The rival bands in the order they set out: the first three, then those who take the places of the dead.
 const BANDS: Array[String] = ["Gorm", "Ivar", "Knut", "Egil", "Hrolf", "Toke", "Sigurd", "Ulf", "Asger", "Bjorn", "Halfdan", "Frode",
 	"Ragnar", "Skuli", "Orvar", "Hemming", "Palnir", "Styrbjorn"]
 const PLACES := Measures.PLACES
@@ -20,7 +20,8 @@ const LETTERS := "abcdef"
 const STEALTHY := 18  ## the most that brings no expedition
 const LEARNT := {
 	"money": "Money is in hundredths of what a full planet makes in a season.",
-	"chart": "The chart is what travellers told where you are, not what is so today.",
+	"chart": "The chart is your ship's book: what the ships that came here had read, not
+   what is so today, and how old the last entry is.",
 	"crew": "Abroad 1/20 of your crew leaves each season. At home you pay for fuel,
    then for crew. Nobody lends: without the fuel to go out and come back your
    band breaks up.",
@@ -98,12 +99,12 @@ func live(from_seed: int) -> Life:
 	var lines := []
 	for deed in game.history:
 		if deed[1] == "dead":
-			lines.append([deed[4], called(game, deed[2], deed[0]), "dead in season %d" % (deed[0] + 1)])
+			lines.append([deed[4], called(deed[2]), "dead in season %d" % (deed[0] + 1)])
 	for band in range(game.bands).filter(game.alive):
 		var state := "without land" if game.land[band] == Career.NOBODY else "with land on %s" % PLACES[game.land[band]]
 		if band == Life.YOU and life.court != null:
 			state = "%s %s" % ["ruler of" if life.rules() else "at the court of", PLACES[life.planet]]
-		lines.append([game.hoard[band] + game.loot[band], called(game, band, game.season), state])
+		lines.append([game.hoard[band] + game.loot[band], called(game.names[band]), state])
 	lines.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for line: Array in lines:
 		_say("  %-9s %5.0f money, %s" % [line[1], 100.0 * line[0], line[2]])
@@ -112,29 +113,28 @@ func live(from_seed: int) -> Life:
 	return life
 
 
-## The name of the band that had a seat in a season.
-static func called(game: Career, band: int, season: int) -> String:
-	if band == Life.YOU:
-		return "you"
-	var before := game.history.filter(func(deed: Array) -> bool: return deed[1] == "new" and deed[2] == band and deed[0] <= season).size()
-	return BANDS[(band - 1 + before * Life.RIVALS) % BANDS.size()]
+## What a person calls the band of that number among the names.
+static func called(who: int) -> String:
+	return "you" if who == Life.YOU else BANDS[(who - 1) % BANDS.size()]
 
 
-## What he has heard of each planet, and how old it is.
+## What his ship's book says of each planet, which is what is known where he is, and how old that is.
 func chart(life: Life) -> String:
 	var game := life.game
+	var at := game.place[Life.YOU]
 	var lines := PackedStringArray(["  planet     makes  guarded by  last heard of there               news"])
 	for planet in Career.PLANETS:
-		var known := game.heard[Life.YOU * Career.PLANETS + planet]
-		var deeds := game.history.slice(0, known.upto).filter(func(deed: Array) -> bool: return deed[3] == planet and deed[1] in Career.DEEDS)
+		var known := game.newest(at, planet)
+		var told := game.ledgers[planet].slice(0, game.books[at][planet]).filter(func(deed: Array) -> bool: return deed[1] in TOLD)
 		var last := "nothing"
-		if not deeds.is_empty():
-			var deed: Array = deeds[-1]
+		if not told.is_empty():
+			var deed: Array = told[-1]
 			var what: String = TOLD[deed[1]]
-			last = "%s %s, season %d" % [called(game, deed[2], deed[0]), what % roundi(100.0 * deed[4]) if what.contains("%d") else what, deed[0] + 1]
-		var age: int = game.season - known.season
-		lines.append("  %s %-8s   ~%-3d  %-10s  %-32s  %s" % [LETTERS[planet], PLACES[planet], snappedi(100.0 * known.output, 10),
-			"-" if known.holder == Career.NOBODY else called(game, known.holder, known.season), last, ["now", "1 season"][age] if age < 2 else "%d seasons" % age])
+			last = "%s %s, season %d" % [called(deed[2]), what % roundi(100.0 * deed[4]) if what.contains("%d") else what, deed[0] + 1]
+		var age: int = game.season - known[Career.SEASON]
+		lines.append("  %s %-8s   ~%-3d  %-10s  %-32s  %s" % [LETTERS[planet], PLACES[planet], snappedi(100.0 * known[Career.MAKES], 10),
+			"-" if known[Career.GUARD_NAME] == Career.NOBODY else called(known[Career.GUARD_NAME]), last,
+			["now", "1 season"][age] if age < 2 else "%d seasons" % age])
 	return "\n".join(lines)
 
 
@@ -201,9 +201,9 @@ func _go_home(life: Life) -> void:
 
 ## What a planet or its ruler thinks of a band, as exactly as its governor knows it.
 func _mind(life: Life, planet: int, band: int) -> String:
-	var at := planet * life.game.bands + band
-	return "a raid by %s to cost %.0f, and trusts %s word %.0f%%" % ["you" if band == Life.YOU else called(life.game, band, life.game.season),
-		100.0 * life.game.danger[at], "your" if band == Life.YOU else "his", 100.0 * life.game.word[at]]
+	var held := life.game.opinion(planet, life.game.names[band])
+	return "a raid by %s to cost %.0f, and trusts %s word %.0f%%" % [called(life.game.names[band]),
+		100.0 * held[0], "your" if band == Life.YOU else "his", 100.0 * held[1]]
 
 
 ## What is so at the planet he has come to, and what he does there.
@@ -213,7 +213,7 @@ func _arrive(life: Life) -> void:
 	var guard := game.holder[here]
 	var makes := roundi(100.0 * game.output[here])
 	_say("  %s makes %d now. %s Your chance in a raid: %.0f%%." % [PLACES[here].to_upper(), makes, "No band guards it." if guard == Career.NOBODY
-		else "%s guards it, crew %.0f%%." % [called(game, guard, game.season), 100.0 * game.force[guard]], 100.0 * life.odds()])
+		else "%s guards it, crew %.0f%%." % [called(game.names[guard]), 100.0 * game.force[guard]], 100.0 * life.odds()])
 	_say("  Its governor expects %s." % _mind(life, here, Life.YOU))
 	if makes < 95:
 		_explain("heal")
@@ -248,7 +248,7 @@ func _raid(life: Life, amount: float) -> void:
 		var deeds := life.game.history.slice(since)
 		_say("  You win: it loses %.0f, and you carry off %.0f." % [100.0 * deeds[0][4], 100.0 * BandRules.LOOT_KEPT * deeds[0][4]])
 		for deed: Array in deeds.slice(1):
-			_say("  %s %s" % [called(life.game, deed[2], deed[0]), Measures.sentence(deed, Measures.TELLING)])
+			_say("  %s %s" % [called(deed[2]), Measures.sentence(deed, Measures.TELLING)])
 		_warn(deeds[0])
 	elif life.game.alive(Life.YOU):
 		_say("  You are beaten off and lose a quarter of your crew.")
@@ -263,7 +263,7 @@ func _demand(life: Life, amount: float) -> bool:
 		_explain("tribute")
 		return false
 	var then := _choice("  He pays %.0f to see you go. g go, r raid him all the same (r 30)" % (100.0 * amount), "gr", "g")
-	life.game.pay(Life.YOU, life.game.place[Life.YOU], amount, then[0] != "r")
+	life.game.pay(Life.YOU, life.game.place[Life.YOU], amount)
 	_warn(life.game.history[-1])
 	if then[0] == "r":
 		_raid(life, then[1] / 100.0 if then[1] >= 0 else amount)
@@ -290,7 +290,7 @@ func at_court(life: Life, pot: float, since: int) -> void:
 	_expedition(life, game.season - 1)
 	for deed in game.history.slice(since):
 		if deed[3] == life.planet and deed[2] != Life.YOU:
-			_say("  %s %s" % [called(game, deed[2], deed[0]), Measures.sentence(deed, Measures.TELLING)])
+			_say("  %s %s" % [called(deed[2]), Measures.sentence(deed, Measures.TELLING)])
 			if deed[1] == "beaten" and game.holder[life.planet] == Life.YOU:
 				_say("  Your crew stood with the guard.")
 		elif deed[3] == life.planet and deed[1] == "overrun":
@@ -299,7 +299,7 @@ func at_court(life: Life, pot: float, since: int) -> void:
 			_say("  You take on new crew for %.0f." % (100.0 * deed[4]))
 	var guard := game.holder[life.planet]
 	_say("  %s made %.0f%s. The court has %.0f to split." % [PLACES[life.planet], 100.0 * game.output[life.planet], "" if guard == Career.NOBODY
-		else ", and %.0f went to %s for guarding it" % [100.0 * game.share[life.planet] * game.output[life.planet], called(game, guard, game.season)], 100.0 * pot])
+		else ", and %.0f went to %s for guarding it" % [100.0 * game.share[life.planet] * game.output[life.planet], called(game.names[guard])], 100.0 * pot])
 	_explain("court")
 
 
@@ -311,7 +311,7 @@ func leaves() -> bool:
 func pays_off(life: Life, band: int, ask: float) -> bool:
 	var game := life.game
 	var odds := Career.chance(game.force[band], game.help(life.planet))
-	_say("  %s is here and demands %.0f to go away. Your people expect %s." % [called(game, band, game.season), 100.0 * ask, _mind(life, life.planet, band)])
+	_say("  %s is here and demands %.0f to go away. Your people expect %s." % [called(game.names[band]), 100.0 * ask, _mind(life, life.planet, band)])
 	return _ask("  He would win a raid %.0f%%. Pay? 1 yes, 0 no" % (100.0 * odds), 0, 1, 0) == 1
 
 
@@ -319,7 +319,7 @@ func pays_off(life: Life, band: int, ask: float) -> bool:
 func gives_land(life: Life, band: int, part: float) -> bool:
 	var game := life.game
 	var has := game.holder[life.planet] == band
-	_say("  %s, crew %.0f%%, %s the planet for %.0f%% of all it makes. Your people expect %s." % [called(game, band, game.season),
+	_say("  %s, crew %.0f%%, %s the planet for %.0f%% of all it makes. Your people expect %s." % [called(game.names[band]),
 		100.0 * game.force[band], "guards" if has else "is here and would guard", 100.0 * part, _mind(life, life.planet, band)])
 	_explain("post")
 	return _ask("  %s the post? 1 yes, 0 no" % ("Leave him" if has else "Give him"), 0, 1, int(has)) == 1

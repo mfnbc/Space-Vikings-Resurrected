@@ -70,7 +70,7 @@ class Habit:
 		if won >= dials[2] and life.ask_land(dials[3]):
 			return
 		if "tribute" in dials and life.demand(0.5 * game.output[best]):
-			game.pay(Life.YOU, best, 0.5 * game.output[best], true)
+			game.pay(Life.YOU, best, 0.5 * game.output[best])
 			return
 		life.raid(dials[0])
 
@@ -120,10 +120,9 @@ class Twin:
 		if life.ask_land(style[Bots.ASK] * Bots.LAND):
 			return
 		var ask := Bots.BandRules.LOOT_KEPT * style[Bots.TAKE] * game.output[to]
-		if game.danger[to * game.bands] > style[Bots.DEMAND] * Bots.FEARED and life.demand(ask):
-			var goes := game.dice.randf() < style[Bots.LEAVE]
-			game.pay(Life.YOU, to, ask, goes)
-			if goes:
+		if game.opinion(to, Life.YOU)[0] > style[Bots.DEMAND] * Bots.FEARED and life.demand(ask):
+			game.pay(Life.YOU, to, ask)
+			if game.dice.randf() < style[Bots.LEAVE]:
 				return
 		game.raid(Life.YOU, to, style[Bots.TAKE])
 

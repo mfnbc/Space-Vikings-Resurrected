@@ -142,12 +142,12 @@ func ask_land(part: float) -> bool:
 	return true
 
 
-## Whether the governor here will pay `amount`. If so, it is for him to call Career.pay.
+## Whether the governor here will pay `amount`. If so, it is for him to call Career.pay, and to go or to raid.
 func demand(amount: float) -> bool:
 	var here := game.place[YOU]
 	if Bots.pays(governors[here], game, here, YOU, amount):
 		return true
-	game.history.append([game.season, "refused", YOU, here, amount])
+	game.write("refused", YOU, here, amount)
 	return false
 
 
@@ -207,9 +207,9 @@ func _hold_court(since: int) -> void:
 	game.kept[planet] -= pot - made + made * court.split[seat]
 	game.hoard[YOU] += made * court.split[seat]
 	if court.ruler != ruler and seat in [ruler, court.ruler]:
-		game.history.append([game.season - 1, "rule" if rules() else "fell", YOU, planet, 0.0])
+		game.write("rule" if rules() else "fell", YOU, planet, 0.0, 0.0, game.season - 1)
 	elif court.challenger == seat:
-		game.history.append([game.season - 1, "failed", YOU, planet, 0.0])
+		game.write("failed", YOU, planet, 0.0, 0.0, game.season - 1)
 	game.force[YOU] = _crew()
 
 
@@ -218,5 +218,5 @@ func _leave() -> void:
 	if game.land[YOU] != Career.NOBODY:
 		game.betray(YOU)
 	else:
-		game.history.append([game.season, "left", YOU, planet, 0.0])
+		game.write("left", YOU, planet)
 	_rise()

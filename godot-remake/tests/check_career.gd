@@ -11,18 +11,66 @@ const SEEDS := 60
 const SURE := 1e15
 const HOPELESS := 0.0
 
+
+## A game that notes every ship: what a place comes to know must be what the ship's last place knew when it set out.
+class Traced:
+	extends Career
+	var due_books: Array[PackedInt32Array] = []  # what the places must know, by the ships and their own deeds alone
+	var sent: Array[PackedInt32Array] = []  # what the ships now arriving knew
+	var ships := 0
+	var astray := 0
+	var unknown := 0  # visitors of whom the planet did not know all once they had come
+
+	func _init(from_seed: int, of_bands: int) -> void:
+		super(from_seed, of_bands)
+		due_books.assign(_copy())
+
+	func _copy() -> Array:
+		return books.map(func(book: PackedInt32Array) -> PackedInt32Array: return book.duplicate())
+
+	func write(what: String, who: int, at: int, amount: float = 0.0, spent: float = 0.0, date: int = season) -> void:
+		super(what, who, at, amount, spent, date)
+		due_books[at][at] += 1
+
+	func _bring(book: PackedInt32Array, to: int) -> void:
+		ships += 1
+		astray += int(book not in sent)
+		for at in book.size():
+			due_books[to][at] = maxi(due_books[to][at], book[at])
+		super(book, to)
+
+	func _visits() -> void:
+		sent.assign(_copy())
+		super()
+
+	func travel(band: int, planet: int) -> void:
+		sent.assign([books[place[band]].duplicate()])
+		super(band, planet)
+		var told := opinion(planet, names[band])
+		var kept_book := books[planet]
+		books[planet] = PackedInt32Array(ledgers.map(func(ledger: Array) -> int: return ledger.size()))
+		unknown += int(told != opinion(planet, names[band]))
+		books[planet] = kept_book
+
+	func go_home(band: int) -> void:
+		sent.assign([books[place[band]].duplicate()])
+		super(band)
+
+
 var _bad := 0
 var _checked := 0
 
 
 func _ready() -> void:
 	_raids()
-	_news()
+	_ledgers()
+	_strangers()
+	_opinions()
 	_expeditions()
 	_home()
 	_deaths()
 	_protectors()
-	_hearsay()
+	_hopes()
 	_deals()
 	_choices()
 	_histories()
@@ -61,7 +109,7 @@ func _raids() -> void:
 	game.travel(2, 3)
 	_is("another is beaten", not game.raid(2, 3, 0.3))
 	_near("nothing is lost", game.output[3], 1.0)
-	_near("the protector has kept his word", game.word[3 * 4 + 1], 0.55)
+	_near("the protector has kept his word", game.opinion(3, 1)[1], 0.55)
 	game.force[0] = 1.0
 	game.end()
 	_near("crew leaves abroad", game.force[0], 0.95)
@@ -74,21 +122,105 @@ func _raids() -> void:
 	_near("a twentieth grows back", game.output[2], 0.715)
 
 
-## Planet 0 is raided in season 0 for 0.1: its neighbours hear in season 1, planet 3 across the ring in season 3.
-func _news() -> void:
+## Two books of what is known of planets 0 to 5 and home; then three in a chain, with every planet at full output so that all ships
+## go: what happens on planet 0 is known next door and at home a season later, across the ring after three, and never sooner.
+## With nothing made anywhere nobody comes, and with a ruined planet 1 the news comes to planet 2 the other way round.
+func _ledgers() -> void:
 	var game := Career.new(1)
-	game.force[0] = SURE
-	game.raid(0, 0, 0.1)
-	_near("the planet knows at once", game.danger[0], 0.05)
-	_near("nobody else does", game.danger[4], 0.0)
-	for season in 4:
-		game.begin()
-		for planet: int in [1, 2, 3, 4, 5]:
-			var late: int = [0, 1, 2, 3, 2, 1][planet]
-			_near("planet %d in season %d" % [planet, season], game.danger[planet * 4], 0.05 * pow(0.97, season - late) if season >= late else 0.0)
-		game.end()
-	_is("no news is left", game.news.is_empty())
-	_near("a raid tells nothing of his word", game.word[4], 0.5)
+	game.books[1] = PackedInt32Array([3, 5, 1, 1, 2, 1, 1])
+	game.books[2] = PackedInt32Array([1, 4, 6, 1, 3, 1, 2])
+	game._bring(game.books[1], 2)
+	_is("the more of each", game.books[2] == PackedInt32Array([3, 5, 6, 1, 3, 1, 2]))
+	_is("the other has not heard back", game.books[1] == PackedInt32Array([3, 5, 1, 1, 2, 1, 1]))
+	game._bring(game.books[2], 1)
+	_is("until a ship returns", game.books[1] == game.books[2])
+	game._bring(game.books[2], 1)
+	_is("and a second brings nothing", game.books[1] == game.books[2])
+	for case: Array in [["full", [0, 1, 2, 3, 2, 1, 1]], ["empty", [0, 99, 99, 99, 99, 99, 99]], ["ruined", [0, 99, 4, 3, 2, 1, 1]]]:
+		game = Career.new(1)
+		game.write("raid", 0, 0, 0.1)
+		for season in 6:
+			for at in Career.PLANETS + 1:
+				_is("%s: place %d in season %d" % [case[0], at, season], (game.newest(at, 0)[1] == "raid") == (season >= case[1][at]))
+			game.end()
+			game.output.fill(0.0 if case[0] == "empty" else 1.0)
+			game.output[1] = 1.0 if case[0] == "full" else 0.0
+			game.begin()
+	# from 0 to 1 to 2 by bands in one season, and nobody has told 0 or home
+	game = Career.new(1)
+	game.write("raid", 3, 0, 0.1)
+	game.travel(0, 0)
+	game.travel(0, 1)
+	game.travel(1, 1)
+	game.travel(1, 2)
+	_is("three books in a chain", game.newest(2, 0)[1] == "raid" and game.newest(1, 0)[1] == "raid")
+	_is("nobody else", [3, 4, 5, Career.HOME].all(func(at: int) -> bool: return game.newest(at, 0)[1] == ""))
+	game.write("raid", 3, 1, 0.1)
+	_is("he knows what has happened while he was there", game.newest(1, 1)[1] == "raid" and game.newest(2, 1)[1] == "")
+	game.travel(0, 3)
+	_is("and brings it", game.newest(3, 1)[1] == "raid")
+	game.go_home(0)
+	_is("home as well", game.newest(Career.HOME, 0)[1] == "raid" and game.newest(Career.HOME, 1)[1] == "raid")
+
+
+## Band 1 raids planet 2 and dies on planet 3. Planet 2 fears it still, planet 3 knows better, home knows nothing. The stranger in
+## its seat has another name and nobody fears him. Two like governors, on 2 and 5, disagree about band 0 until a ship has passed.
+func _strangers() -> void:
+	var game := Career.new(1)
+	game.force[1] = SURE
+	game.travel(1, 2)
+	game.raid(1, 2, 0.4)
+	game.travel(1, 3)
+	_near("he brings his own name", game.opinion(3, 1)[0], 0.2)
+	game._die(1)
+	_near("he is feared where he is not known to be dead", game.opinion(2, 1)[0], 0.2)
+	_near("not where he fell", game.opinion(3, 1)[0], 0.0)
+	_is("home has not heard of him", game.newest(Career.HOME, 2)[1] == "" and game.newest(Career.HOME, 3)[1] == "")
+	game.season = 3
+	game.output.fill(0.0)
+	game.begin()
+	_is("a stranger", game.names[1] == 4 and game.history[-1].slice(0, 4) == [3, "new", 4, Career.HOME])
+	game.travel(1, 2)
+	_is("is no dead man", game.opinion(2, 4) == PackedFloat64Array([0.0, 0.5]))
+	_near("who is feared still", game.opinion(2, 1)[0], 0.2 * pow(0.97, 3))
+	var fearful: PackedFloat64Array = [1.0, 0.0, 0.0, 1.0]
+	_is("so the stranger may guard against him", Bots.grants(fearful, game, 2, 1, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 6.0 - 1e-6))
+	_is("and for no more", not Bots.grants(fearful, game, 2, 1, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 6.0 + 1e-6))
+	game.go_home(1)
+	game.travel(2, 3)
+	game.travel(2, 2)
+	_near("until somebody tells of his death", game.opinion(2, 1)[0], 0.0)
+	game = Career.new(1)
+	game.write("raid", 0, 2, 0.4)
+	_is("one pays", Bots.pays(fearful, game, 2, 0, 0.2))
+	_is("the other does not", not Bots.pays(fearful, game, 5, 0, 0.2))
+	game.travel(1, 2)
+	_is("nor yet", not Bots.pays(fearful, game, 5, 0, 0.2))
+	game.travel(1, 5)
+	_is("then both do", Bots.pays(fearful, game, 5, 0, 0.2) and game.opinion(5, 0) == game.opinion(2, 0))
+
+
+## Band 0 raids planet 1 for 0.4 in season 0, is paid on planet 3 in season 2 and goes, is paid on planet 4 in season 5 and raids it
+## for 0.2 all the same, and as protector of planet 1 beats somebody off in season 7. It is season 8. The order in which the
+## news came does not matter. Who has not heard of planet 4 thinks better of him.
+func _opinions() -> void:
+	var game := Career.new(1)
+	for deed: Array in [["raid", 1, 0.4, 0], ["paid", 3, 0.1, 2], ["paid", 4, 0.1, 5], ["raid", 4, 0.2, 5], ["defended", 1, 0.0, 7]]:
+		game.write(deed[0], 0, deed[1], deed[2], 0.0, deed[3])
+	game.season = 8
+	_is("nobody is known of on planet 0", game.opinion(0, 0) == PackedFloat64Array([0.0, 0.5]))
+	game._bring(game.books[4], 0)
+	_near("by planet 4 alone", game.opinion(0, 0)[0], 0.1 * pow(0.97, 3))
+	_near("he breaks his word", game.opinion(0, 0)[1], 0.0)
+	game._bring(game.books[1], 0)
+	game._bring(game.books[3], 0)
+	_near("by all", game.opinion(0, 0)[0], (0.2 * pow(0.97, 5) * 0.5 + 0.1) * pow(0.97, 3))
+	_near("broken, then kept once", game.opinion(0, 0)[1], 0.1)
+	game._bring(game.books[1], 2)
+	_near("by planet 1 alone", game.opinion(2, 0)[0], 0.2 * pow(0.97, 8))
+	game._bring(game.books[3], 2)
+	_near("without planet 4", game.opinion(2, 0)[0], 0.2 * pow(0.97, 8))
+	_near("a man of his word", game.opinion(2, 0)[1], 0.595)
 
 
 ## Expeditions come for more than 3 jumps of 30 light-years at 0.002 each: 0.18.
@@ -97,10 +229,10 @@ func _expeditions() -> void:
 		var game := Career.new(1)
 		game.force[0] = SURE
 		game.raid(0, 0, part)
-		_is("an expedition for %.2f" % part, game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY) == (part > 0.18))
+		_is("an expedition for %.2f" % part, game.hunts.is_empty() != (part > 0.18))
 		game = Career.new(1)
-		game.pay(0, 0, part, true)
-		_is("and for a payment of %.2f" % part, game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY) == (part > 0.18))
+		game.pay(0, 0, part)
+		_is("and for a payment of %.2f" % part, game.hunts.is_empty() != (part > 0.18))
 	var caught := 0
 	var ended := 0
 	for i in 3000:
@@ -153,7 +285,7 @@ func _home() -> void:
 
 
 ## A full crew beaten keeps three quarters and dies one time in four. Band 1 dies on its land on planet 3 in season 0 with 0.7 put
-## by and 0.2 aboard: a stranger has its seat in season 3, and knows what home does: planet 4 made 0.4, 0.43 after a season.
+## by and 0.2 aboard: a stranger has its seat in season 3, and knows what home does: that planet 4 made 0.4 after a raid.
 func _deaths() -> void:
 	var dead := 0
 	for i in 4000:
@@ -167,13 +299,14 @@ func _deaths() -> void:
 	var game := Career.new(1)
 	game.travel(1, 3)
 	game.settle(1, 3, 0.1)
-	game.pay(1, 3, 0.2, true)
+	game.pay(1, 3, 0.2)
 	game.hoard[1] = 0.7
-	game.history.append([0, "raid", 0, 4, 0.6])
 	game.output[4] = 0.4
+	game.write("raid", 0, 4, 0.6)
+	game._bring(game.books[4], Career.HOME)
 	game.force[1] = HOPELESS
 	game._lose(1, Career.STRUCK)
-	_is("where he ended and with what", game.history[-1] == [0, "dead", 1, 3, 0.7, 0.2])
+	_is("where he ended and with what", game.history[-1].slice(0, 8) == [0, "dead", 1, 3, 0.7, 0.2, 1.0, Career.NOBODY])
 	_is("his land is empty", game.holder[3] == Career.NOBODY and game.land[1] == Career.NOBODY)
 	_near("he takes nothing out of the game", game.hoard[1] + game.loot[1], 0.0)
 	_near("his life was worth what he put by", game.score(1), 0.7)
@@ -183,17 +316,15 @@ func _deaths() -> void:
 		var before := game.history.size()
 		Bots.act(game, 1, styles, [])
 		_is("and nobody acts", game.history.size() == before)
-		_is("he is still feared", game.danger[3 * 4 + 1] >= 0.0 and game.word[3 * 4 + 1] > 0.5)
 		game.begin()
 		game.end()
 	game.begin()
-	_is("then a stranger", game.alive(1) and game.history[-1] == [3, "new", 1, Career.HOME, 0.0])
+	_is("then a stranger", game.alive(1) and game.history[-1].slice(0, 4) == [3, "new", 4, Career.HOME])
 	for planet in Career.PLANETS:
-		_near("without a name", game.danger[planet * 4 + 1], 0.0)
-		_near("good or bad", game.word[planet * 4 + 1], 0.5)
+		_is("without a name, good or bad", game.opinion(planet, 4) == PackedFloat64Array([0.0, 0.5]))
 	_near("with a full crew", game.force[1], 1.0)
 	_near("a full tank", game.fuel[1], 62.0)
-	_near("who knows what home heard", game.heard[1 * 6 + 4].output, 0.43)
+	_near("who knows what home does", game.hopes(1, 4), 0.4 * 2.0 / 3.0)
 	_near("the seat's first life counts", game.score(1), 0.7)
 
 
@@ -212,11 +343,11 @@ func _protectors() -> void:
 		_is("he gets past", game.raid(0, 3, 0.2))
 		_near("the raider loses nothing", game.force[0], SURE)
 		_near("and has his loot", game.loot[0], 0.1)
-		_is("the protector is overrun", game.history.any(func(deed: Array) -> bool: return deed == [0, "overrun", 1, 3, 0.0]))
-		_near("his word is as it was", game.word[3 * 4 + 1], 0.5)
+		_is("the protector is overrun", game.history.any(func(deed: Array) -> bool: return deed.slice(0, 4) == [0, "overrun", 1, 3]))
+		_near("his word is as it was", game.opinion(3, 1)[1], 0.5)
 		if not game.alive(1):
 			dead += 1
-			_is("he falls where he stood", game.history[-1] == [0, "dead", 1, 3, 0.0 if i % 2 == 0 else 0.1, 0.0])
+			_is("he falls where he stood", game.history[-1].slice(0, 6) == [0, "dead", 1, 3, 0.0 if i % 2 == 0 else 0.1, 0.0])
 			_is("and his land is empty", game.holder[3] == Career.NOBODY and game.land[1] == Career.NOBODY)
 			game.end()
 			_near("so the governor has it all", game.kept[3], 0.8)
@@ -232,10 +363,8 @@ func _protectors() -> void:
 			continue
 		_near("as many as he can pay", game.force[1], 0.75 + 0.04 / 0.3)
 		_near("and he is left with nothing", game.hoard[1], 0.0)
-		var told := game.reports[3].size()
 		game.end()
 		_near("the rest a season later", game.force[1], 1.0)
-		_is("which no traveller tells", game.reports[3].size() == told)
 	for i in 8:
 		var game := Career.new(i)
 		game.travel(1, 3)
@@ -265,58 +394,55 @@ func _protectors() -> void:
 	_near("nobody abroad without land hires", game.force[2], 0.475)
 
 
-## Planet 0 is raided in season 0: heard of on planet 1 a season later, across the ring and at home three later, the same in the
-## first seat as in any. A raid by a full crew on what was heard to make 0.4 promises 2/3 of it, 2/5 beside a guard.
-func _hearsay() -> void:
+## A raid by a full crew on what was last known to make 0.4 promises 2/3 of it, 2/5 beside a guard, for the first seat as for any.
+func _hopes() -> void:
 	for band: int in [0, 2]:
-		for case: Array in [[1, 1], [3, 3], [Career.HOME, 3], [0, 0]]:
-			var game := Career.new(1)
-			game.place[band] = case[0]
-			game.output[0] = 0.4
-			game.history.append([0, "raid", 3, 0, 0.6])
-			for season in 5:
-				game.look(band)
-				_near("band %d at %d in season %d" % [band, case[0], season], game.heard[band * 6].output, 0.4 if season >= case[1] else 1.0)
-				game.end()
 		var game := Career.new(1)
 		game.output[2] = 0.4
-		_near("a raid by rumour", game.hopes(band, 2), 2.0 / 3.0)
+		_near("nobody has told him", game.hopes(band, 2), 2.0 / 3.0)
 		game.travel(band, 2)
-		_near("he sees where he is", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
-		game.settle(3, 2, 0.1)
-		game.output[2] = 0.9
+		_near("nor does he see it", game.hopes(band, 2), 2.0 / 3.0)
+		game.write("refused", band, 2)
 		game.travel(band, 3)
-		_near("and remembers it", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
-		game.travel(band, 2)
+		_near("but he remembers what he has done there", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
+		game.output[2] = 0.9
+		game.settle(3, 2, 0.1)
+		_near("and nothing later", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
+		game.travel(1, 2)
 		game.force[3] = 0.1
-		_near("with a guard, whose crew he guesses", game.hopes(band, 2), 0.9 * 0.4)
+		game.travel(1, 3)
+		_near("until told of a guard, whose crew he guesses", game.hopes(band, 2), 0.9 * 0.4)
 		game = Career.new(1)
-		game.output.fill(0.1)
-		game.heard[band * 6 + 5] = {"season": 0, "output": 0.2, "holder": Career.NOBODY, "upto": 0}
-		for planet in 5:
-			game.heard[band * 6 + planet] = {"season": 0, "output": 0.1, "holder": Career.NOBODY, "upto": 0}
+		game.output = PackedFloat64Array([0.1, 0.1, 0.1, 0.1, 0.1, 0.2])
+		for planet in Career.PLANETS:
+			game.write("refused", 3, planet)
+			game._bring(game.books[planet], Career.HOME)
 		game.output[5] = 0.0
 		var drawn := range(200).map(func(_i: int) -> int: return Bots.target(game, band))
-		_near("he goes by rumour whenever he thinks of it", drawn.count(5) / 200.0, 1.0 / 3.0, 0.12)
+		_near("he goes by what is known whenever he thinks of it", drawn.count(5) / 200.0, 1.0 / 3.0, 0.12)
 
 
 func _deals() -> void:
 	var game := Career.new(1)
-	game.pay(0, 1, 0.1, true)
+	game.pay(0, 1, 0.1)
 	_near("the governor pays", game.kept[1], -0.1)
 	_near("the band has it", game.loot[0], 0.1)
-	_near("word kept", game.word[4], 0.55)
-	game.pay(0, 1, 0.1, false)
-	_near("word broken", game.word[4], 0.0)
-	for i in 3:
-		game.pay(0, 1, 0.0, true)
-	_near("three words kept mend little", game.word[4], 1.0 - 0.9 ** 3)
+	_near("word kept", game.opinion(1, 0)[1], 0.55)
+	game.force[0] = HOPELESS
+	game.raid(0, 1, 0.1)
+	_near("word broken, though he was beaten", game.opinion(1, 0)[1], 0.0)
+	game = Career.new(2)
+	game.pay(0, 1, 0.1)
+	game.season = 1
+	game.force[0] = SURE
+	game.raid(0, 1, 0.0)
+	_near("a raid a season later breaks none", game.opinion(1, 0)[1], 0.55)
 	game.travel(0, 1)
 	game.settle(0, 1, 0.2)
 	game.betray(0)
 	_near("half the output", game.output[1], 0.5)
-	_near("half of that carried off", game.loot[0], 0.45)
-	_near("word broken again", game.word[4], 0.0)
+	_near("half of that carried off", game.loot[0], 0.35)
+	_near("word broken", game.opinion(1, 0)[1], 0.0)
 	_is("he has no land", game.land[0] == Career.NOBODY and game.holder[1] == Career.NOBODY)
 
 
@@ -324,9 +450,8 @@ func _deals() -> void:
 ## the other's fall from 2/3 to 2/5 of 0.15. In all 0.14, a sixth of it each season.
 func _choices() -> void:
 	var game := Career.new(1)
-	game.danger[0] = 0.15
-	game.danger[1] = 0.15
-	game.word[0] = 0.5
+	game.write("raid", 0, 0, 0.3)
+	game.write("raid", 1, 0, 0.3)
 	for case: Array in [[0.0, 0.0, 0.14 / 6.0], [1.0, 0.0, 0.14 / 24.0], [0.0, 1.0, 0.14 / 6.0 * (1.0 - pow(0.95, 20.0)) / 0.05]]:
 		var governor: PackedFloat64Array = [0.0, case[0], case[1], 1.0]
 		_is("worth %.4f" % case[2], Bots.grants(governor, game, 0, 0, case[2] - 1e-6))
@@ -344,7 +469,7 @@ func _histories() -> void:
 	for i in SEEDS:
 		var bands := range(1 + i % 4).map(func(_b: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice))
 		var governors := range(Career.PLANETS).map(func(_g: int) -> PackedFloat64Array: return Bots.random_style(Bots.GOVERNOR_DIALS, dice))
-		var game := Career.new(i, bands.size())
+		var game := Traced.new(i, bands.size())
 		var again := Bots.play(bands, governors, i)
 		var made := 0.0
 		for season in Career.SEASONS:
@@ -368,10 +493,36 @@ func _histories() -> void:
 				"dead":
 					made -= deed[4] + deed[5]
 		_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made, 1e-7)
-		for value in game.danger + game.word:
-			_is("minds stay in bounds", value >= 0.0 and value <= 1.0)
+		for at in Career.PLANETS + 1:
+			for who in game.deeds.size():
+				var held := game.opinion(at, who)
+				_is("minds stay in bounds", held[0] >= 0.0 and held[0] <= 1.0 and held[1] >= 0.0 and held[1] <= 1.0)
+				var by_hand := _read(game, at, who)
+				_is("an opinion is what the lines say", absf(held[0] - by_hand[0]) < 1e-9 and absf(held[1] - by_hand[1]) < 1e-9)
+		_is("every number came with a ship", game.books == game.due_books and game.ships > 0 and game.astray == 0)
+		_is("a visitor's own deeds come with him", game.unknown == 0)
 		_is("the same seed plays the same", game.history == again.history and game.kept == again.kept and game.hoard == again.hoard)
 
 
 func _sum(values: PackedFloat64Array) -> float:
 	return Array(values).reduce(func(sum: float, value: float) -> float: return sum + value, 0.0)
+
+
+## The same as Career.opinion from the ledgers alone, a season at a time.
+func _read(game: Career, at: int, who: int) -> Array:
+	var lines := []
+	for from in Career.PLANETS + 1:
+		lines.append_array(game.ledgers[from].slice(0, game.books[at][from]).filter(func(line: Array) -> bool: return line[2] == who))
+	var danger := 0.0
+	var word := 0.5
+	for season in game.season + 1:
+		danger *= 0.97 if season > 0 else 1.0
+		var now := lines.filter(func(line: Array) -> bool: return line[0] == season)
+		var did := func(what: String) -> bool: return now.any(func(line: Array) -> bool: return line[1] == what)
+		for line: Array in now:
+			danger = (danger + line[4]) / 2.0 if line[1] in ["raid", "betrayal"] else danger
+			word = 1.0 - 0.9 * (1.0 - word) if line[1] in ["paid", "defended"] else word
+			word = 0.0 if line[1] == "betrayal" or (did.call("paid") and line[1] in ["raid", "beaten"]) else word
+		if did.call("dead"):
+			return [0.0, 0.5]
+	return [danger, word]
