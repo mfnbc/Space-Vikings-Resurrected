@@ -321,7 +321,7 @@ func _chronicle(evolved: Array) -> void:
 	settlers.sort()
 	var median: Array = settlers[settlers.size() / 2]
 	print("\nA CAREER (game %d, band %d): the median of %d settlers by season of land" % [median[1], median[2], settlers.size()])
-	_tell(_game(evolved, median[1]), median[2])
+	tell(_game(evolved, median[1]), median[2], TELLING, func(text: String) -> void: print(text))
 
 
 func _game(evolved: Array, from_seed: int) -> Career:
@@ -331,19 +331,23 @@ func _game(evolved: Array, from_seed: int) -> Career:
 	return Bots.play(_draw(run.bands[LAST], 4, dice), _draw(run.governors[LAST], Career.PLANETS, dice), from_seed)
 
 
-func _tell(game: Career, band: int) -> void:
+static func sentence(deed: Array, telling: Dictionary) -> String:
+	var words: Array = [PLACES[deed[3]]]
+	if telling[deed[1]].contains("%d"):
+		words.insert(0 if deed[1] == "paid" else 1, roundi(100 * deed[4]))
+	return telling[deed[1]] % words
+
+
+## A band's life by `telling`, a sentence for each kind of deed.
+static func tell(game: Career, band: int, telling: Dictionary, say: Callable) -> void:
 	for deed in game.history:
 		if deed[2] != band:
 			continue
 		var what: String = deed[1]
 		if what == "home":
-			print("  Season %d: goes home with loot worth %d%% of a season's output; crew and fuel cost %d%%." % [
+			say.call("  Season %d: goes home with loot worth %d%% of a season's output; crew and fuel cost %d%%." % [
 				deed[0] + 1, roundi(100 * deed[4]), roundi(100 * deed[5])])
 			continue
-		var place := PLACES[deed[3]]
-		var words: Array = [place]
-		if TELLING[what].contains("%d"):
-			words.insert(0 if what == "paid" else 1, roundi(100 * deed[4]))
-		print("  Season %d: %s" % [deed[0] + 1, TELLING[what] % words])
+		say.call("  Season %d: %s" % [deed[0] + 1, sentence(deed, telling)])
 	var ending := "holding land on %s" % PLACES[game.land[band]] if game.land[band] != Career.NOBODY else "without land"
-	print("  After %d seasons it is %s, and worth %.2f seasons of a planet's output." % [Career.SEASONS, ending, game.score(band)])
+	say.call("  After %d seasons it is %s, and worth %.2f seasons of a planet's output." % [game.season, ending, game.score(band)])

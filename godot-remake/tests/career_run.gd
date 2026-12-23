@@ -21,6 +21,8 @@ const GENERATIONS := 120
 const ROUNDS := 3
 const STRAY := 0.05
 const NEW := 0.05
+## Styles kept of each evolved run's bands and governors for a person to live among: copies of its best, never newcomers.
+const SAVED := 8
 
 ## Runs to evolve, each {"kind", "run"}; _evolve adds "bands" and "governors", each a list of the populations at each of
 ## Measures.SHOWN.
@@ -34,9 +36,25 @@ func _ready() -> void:
 			_runs.append({"kind": kind, "run": run})
 	Run.parallel(_evolve, _runs.size())
 	print("evolved in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
+	_save()
 	Measures.new().report(_runs)
 	print("done in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
 	get_tree().quit()
+
+
+## Writes what each evolved run bred to Bots.EVOLVED.
+func _save() -> void:
+	var runs := []
+	for run in _runs.filter(func(one: Dictionary) -> bool: return one.kind == "evolved"):
+		var lists := []
+		for who: String in ["bands", "governors"]:
+			var people: Array = run[who][Measures.LAST]
+			var first := ceili(people.size() * NEW)
+			lists.append("\t\t\"%s\": [\n\t\t\t%s\n\t\t]" % [who, ",\n\t\t\t".join(people.slice(first, first + SAVED).map(
+				func(style: PackedFloat64Array) -> String: return "[%s]" % ", ".join(Array(style).map(func(dial: float) -> String: return "%.3f" % dial))))])
+		runs.append("\t{\n%s\n\t}" % ",\n".join(lists))
+	var file := FileAccess.open(Bots.EVOLVED, FileAccess.WRITE)
+	file.store_string("[\n%s\n]\n" % ",\n".join(runs))
 
 
 func _evolve(index: int) -> void:

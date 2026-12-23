@@ -1,10 +1,15 @@
 extends RefCounted
 ## One way of playing career.gd for all bands and one for all governors: a style is a few dials in 0..1, one line of logic
 ## each, and nothing looks ahead by playing on. Which dials do well is left to evolve (tests/career_run.gd).
+## A person may stand in either list where a style would: any object with act(game, band) among the bands, or with
+## grants(game, planet, band, part) and pays(game, planet, band, ask) among the governors.
 
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const Career = preload("res://scripts/core/career.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
+
+## Written by tests/career_run.gd: a list of runs, each {"bands", "governors"}, as each run's are used to each other.
+const EVOLVED := "res://data/career_styles.json"
 
 enum {
 	TAKE,  ## the part of a planet's output he takes in a raid
@@ -28,6 +33,10 @@ const LAND := 0.5
 const TURNS := 0.2
 
 
+static func evolved() -> Array:
+	return JSON.parse_string(FileAccess.get_file_as_string(EVOLVED))
+
+
 static func random_style(dials: int, dice: RandomNumberGenerator) -> PackedFloat64Array:
 	var style := PackedFloat64Array()
 	for dial in dials:
@@ -45,7 +54,7 @@ static func play(bands: Array, governors: Array, from_seed: int) -> Career:
 static func play_season(game: Career, bands: Array, governors: Array) -> void:
 	game.begin()
 	for planet in Career.PLANETS:
-		if game.holder[planet] != Career.NOBODY and not grants(governors[planet], game, planet, game.holder[planet], game.share[planet]):
+		if game.holder[planet] != Career.NOBODY and not _granted(governors[planet], game, planet, game.holder[planet], game.share[planet]):
 			game.dismiss(planet)
 	var first := game.dice.randi_range(0, game.bands - 1)
 	for i in game.bands:
@@ -54,6 +63,9 @@ static func play_season(game: Career, bands: Array, governors: Array) -> void:
 
 
 static func _act(game: Career, band: int, bands: Array, governors: Array) -> void:
+	if bands[band] is Object:
+		bands[band].act(game, band)
+		return
 	var style: PackedFloat64Array = bands[band]
 	if game.land[band] != Career.NOBODY:
 		if game.dice.randf() < style[BETRAY] * TURNS:
@@ -64,12 +76,13 @@ static func _act(game: Career, band: int, bands: Array, governors: Array) -> voi
 		return
 	var planet := target(game, band)
 	game.travel(band, planet)
-	if game.holder[planet] == Career.NOBODY and grants(governors[planet], game, planet, band, style[ASK] * LAND):
+	var open: bool = game.holder[planet] == Career.NOBODY or governors[planet] is Object
+	if open and _granted(governors[planet], game, planet, band, style[ASK] * LAND):
 		game.settle(band, planet, style[ASK] * LAND)
 		return
 	if game.danger[planet * game.bands + band] > style[DEMAND] * FEARED:
 		var ask := BandRules.LOOT_KEPT * style[TAKE] * game.output[planet]
-		if pays(governors[planet], game, planet, band, ask):
+		if _paid(governors[planet], game, planet, band, ask):
 			var leaves := game.dice.randf() < style[LEAVE]
 			game.pay(band, planet, ask, leaves)
 			if leaves:
@@ -77,6 +90,14 @@ static func _act(game: Career, band: int, bands: Array, governors: Array) -> voi
 		else:
 			game.history.append([game.season, "refused", band, planet, ask])
 	game.raid(band, planet, style[TAKE])
+
+
+static func _granted(governor: Variant, game: Career, planet: int, band: int, part: float) -> bool:
+	return governor.grants(game, planet, band, part) if governor is Object else grants(governor, game, planet, band, part)
+
+
+static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: float) -> bool:
+	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
 
 
 ## Of two other planets drawn at random, the one where a raid promises more.
