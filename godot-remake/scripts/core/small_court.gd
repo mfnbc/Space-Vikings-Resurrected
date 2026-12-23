@@ -1,6 +1,7 @@
 extends RefCounted
 ## The smallest game of rulers and their keys. Four seats, one rules. A round: the ruler splits the whole revenue as he
-## likes (pay), force drifts from him to those he paid, then at most one seat challenges him (clash). A seat's score is the money it got.
+## likes (pay), force drifts from him to those he paid, then at most one seat challenges him (clash). A seat's score is the
+## money it got.
 ## The rules only: who chooses what is in small_court_bots.gd. Held by tests/check_small_court.gd.
 
 const SEATS := 4
@@ -27,6 +28,9 @@ var owed: PackedFloat64Array = [0.0, 0.0, 0.0, 0.0]
 var revenue := 0.0
 var word := 0
 var challenger := NOBODY
+## Of the last clash: the side of each seat (1 the challenger's, -1 the ruler's, 0 neither) and the chance he had.
+var backing: PackedInt32Array = [0, 0, 0, 0]
+var odds := 0.0
 
 
 func _init(from_seed: int, of_land: float) -> void:
@@ -87,7 +91,9 @@ static func chance(forces: PackedFloat64Array, who: int, whom: int, sides: Packe
 ## `who` challenges, promising `promise` of the revenue to each who backs him. Returns whether he won.
 func clash(who: int, promise: float, sides: PackedInt32Array) -> bool:
 	challenger = who
-	var won := dice.randf() < chance(force, who, ruler, sides)
+	odds = chance(force, who, ruler, sides)
+	var won := dice.randf() < odds
+	backing = sides
 	sides[who] = 1
 	sides[ruler] = -1
 	var winners := 0.0

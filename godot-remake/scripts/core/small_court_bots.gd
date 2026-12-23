@@ -4,6 +4,9 @@ extends RefCounted
 
 const Court = preload("res://scripts/core/small_court.gd")
 
+## Written by tests/evolve_run.gd.
+const EVOLVED := "res://data/small_court_styles.json"
+
 enum {
 	GIVE,  ## as ruler, the share of the revenue he gives away
 	EVEN,  ## how he divides it: each key gets this much of what the key before it gets (0 all to one, 1 all alike)
@@ -16,6 +19,20 @@ enum {
 }
 
 
+## The styles tests/evolve_run.gd bred on a land: a list for each run, as each run's are used to each other.
+static func evolved(land: float) -> Array:
+	return JSON.parse_string(FileAccess.get_file_as_string(EVOLVED))[str(land)]
+
+
+## Four styles, one a seat, all out of one of the `runs`.
+static func table(runs: Array, dice: RandomNumberGenerator) -> Array[PackedFloat64Array]:
+	var run: Array = runs[dice.randi_range(0, runs.size() - 1)]
+	var styles: Array[PackedFloat64Array] = []
+	for seat in Court.SEATS:
+		styles.append(PackedFloat64Array(run[dice.randi_range(0, run.size() - 1)]))
+	return styles
+
+
 static func random_style(dice: RandomNumberGenerator) -> PackedFloat64Array:
 	var style := PackedFloat64Array()
 	for dial in DIALS:
@@ -25,9 +42,11 @@ static func random_style(dice: RandomNumberGenerator) -> PackedFloat64Array:
 
 ## One round among four `styles`, one a seat. What is read often is copied from the court first: in a debug build every
 ## reach into another object takes a lock all threads share.
-static func play_round(court: Court, styles: Array[PackedFloat64Array]) -> void:
+## Seat `you` can be a `person` instead, any object with shares(court), promise(court) (to each backer, below 0 not to
+## challenge) and side(court, who, promise), which answer as the functions here do. He is asked only when his turn comes.
+static func play_round(court: Court, styles: Array[PackedFloat64Array], you: int = Court.NOBODY, person: Object = null) -> void:
 	var ruler := court.ruler
-	court.pay(shares(styles[ruler], court))
+	court.pay(person.shares(court) if ruler == you else shares(styles[ruler], court))
 	var force := court.force
 	var pays := court.split
 	var trust := court.trust
@@ -40,16 +59,19 @@ static func play_round(court: Court, styles: Array[PackedFloat64Array]) -> void:
 	for i in 3:
 		var who := (ruler + 1 + (first + i * step) % 3) % Court.SEATS
 		var style := styles[who]
+		var promise: float = person.promise(court) if who == you else style[PROMISE] * 0.5
 		for seat in Court.SEATS:
 			if seat != who and seat != ruler:
 				var on := force[who] + force[seat]
-				offers[seat] = style[PROMISE] * 0.5 * trust[who] * on / (on + force[ruler])
+				offers[seat] = promise * trust[who] * on / (on + force[ruler])
 				# he judges whom the others would back by what he would do in their place
-				sides[seat] = side(style, pays[seat], offers[seat])
-		if Court.chance(force, who, ruler, sides) > style[NERVE]:
+				if who != you:
+					sides[seat] = side(style, pays[seat], offers[seat])
+		if promise >= 0.0 if who == you else Court.chance(force, who, ruler, sides) > style[NERVE]:
 			for seat in Court.SEATS:
-				sides[seat] = side(styles[seat], pays[seat], offers[seat])
-			court.clash(who, style[PROMISE] * 0.5, sides)
+				if seat != who and seat != ruler:
+					sides[seat] = person.side(court, who, promise) if seat == you else side(styles[seat], pays[seat], offers[seat])
+			court.clash(who, promise, sides)
 			return
 
 

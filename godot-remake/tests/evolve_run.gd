@@ -19,6 +19,8 @@ const GENERATIONS := 200
 const GAMES := 4
 const STRAY := 0.05
 const NEWCOMERS := 5
+## Styles kept of each evolved run for others to play against: copies of its best, never newcomers.
+const SAVED := 8
 const SNAPSHOTS: Array[int] = [0, 50, 100, 200]
 
 ## Runs to evolve, each {"land", "kind", "run"}; _evolve adds "means" (the mean dials of each generation) and "snaps" (the
@@ -37,9 +39,23 @@ func _ready() -> void:
 		_runs.append({"land": 0.0, "kind": "drift", "run": run})
 	parallel(_evolve, _runs.size())
 	print("evolved in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
+	_save()
 	Measures.new().report(_runs, LANDS)
 	print("done in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
 	get_tree().quit()
+
+
+## Writes what each evolved run bred to Bots.EVOLVED: by land, a list for each run.
+func _save() -> void:
+	var lands := []
+	for land in LANDS:
+		var lists := _runs.filter(func(run: Dictionary) -> bool: return run.land == land and run.kind == "evolved").map(
+			func(run: Dictionary) -> String: return "\t\t[\n\t\t\t%s\n\t\t]" % ",\n\t\t\t".join(run.snaps[GENERATIONS].slice(0, SAVED).map(
+				func(style: PackedFloat64Array) -> String: return "[%s]" % ", ".join(Array(style).map(func(dial: float) -> String: return "%.3f" % dial)))))
+		lands.append("\t\"%s\": [\n%s\n\t]" % [land, ",\n".join(lists)])
+	DirAccess.make_dir_recursive_absolute(Bots.EVOLVED.get_base_dir())
+	var file := FileAccess.open(Bots.EVOLVED, FileAccess.WRITE)
+	file.store_string("{\n%s\n}\n" % ",\n".join(lands))
 
 
 ## Shares the calls out over the processors. Each call has its own seed and result, so the order changes nothing.
