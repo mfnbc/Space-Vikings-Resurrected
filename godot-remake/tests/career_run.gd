@@ -1,8 +1,9 @@
 extends Node
 ## Lets bands and governors evolve against each other in scripts/core/career.gd, as two populations that never mix: all
 ## play in games drawn at random, the better half of each by money are copied with small changes, a few newcomers join.
-## Controls: "drift", where chance picks the better half; "unpaid", where governors never pay tribute. What came of it is
-## measured and printed by career_measures.gd.
+## A band's money is its Career.score, what it had after Career.LIFE seasons or at its death, whenever it set out, and only bands
+## that set out in time to have as many are judged. Controls: "drift", where chance picks the better half; "at once" and
+## "four", other rules for how many set out (career_measures.gd). What came of it is measured and printed there.
 ## It is NOT a check: it asserts nothing, prints its tables and quits.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/career_run.tscn
@@ -12,18 +13,19 @@ const Career = preload("res://scripts/core/career.gd")
 const Measures = preload("res://tests/career_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
-const KINDS := {"evolved": 6, "drift": 12, "unpaid": 3}
-const RIVALS := 4
 const BANDS := 80
 const GOVERNORS := 60
 const GENERATIONS := 120
-## Rounds of games a generation; how far a copy's dials stray (one standard deviation); the part that are newcomers.
-const ROUNDS := 3
+## Games a generation; how far a copy's dials stray (one standard deviation); the part that are newcomers.
+const GAMES := 14
 const STRAY := 0.05
 const NEW := 0.05
+## Every style is seated as often as any other, this many times a game; whoever sets out after them all is not judged.
+const SEATINGS := 5
 ## Styles kept of each evolved run's bands and governors for a person to live among: copies of its best, never newcomers.
 const SAVED := 8
 
+var kinds := {"evolved": 6, "drift": 12}
 ## Runs to evolve, each {"kind", "run"}; _evolve adds "bands" and "governors", each a list of the populations at each of
 ## Measures.SHOWN.
 var _runs: Array[Dictionary] = []
@@ -31,8 +33,8 @@ var _runs: Array[Dictionary] = []
 
 func _ready() -> void:
 	var clock := Time.get_ticks_msec()
-	for kind: String in KINDS:
-		for run in KINDS[kind]:
+	for kind: String in kinds:
+		for run in kinds[kind]:
 			_runs.append({"kind": kind, "run": run})
 	Run.parallel(_evolve, _runs.size())
 	print("evolved in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
@@ -66,9 +68,6 @@ func _evolve(index: int) -> void:
 	run.bands = []
 	run.governors = []
 	for generation in GENERATIONS + 1:
-		if run.kind == "unpaid":
-			for style: PackedFloat64Array in governors:
-				style[Bots.FEAR] = 0.0
 		if generation in Measures.SHOWN:
 			run.bands.append(bands)
 			run.governors.append(governors)
@@ -77,7 +76,7 @@ func _evolve(index: int) -> void:
 		governors = _next(governors, scores[1], dice)
 
 
-## The money of every band and of every governor. Each round seats every band once.
+## The mean money of a life of every band style, and the money of every governor.
 func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGenerator) -> Array[PackedFloat64Array]:
 	var result: Array[PackedFloat64Array] = [PackedFloat64Array(), PackedFloat64Array()]
 	result[0].resize(BANDS)
@@ -87,22 +86,28 @@ func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGen
 			for i in list.size():
 				list[i] = dice.randf()
 		return result
+	var lives := PackedInt32Array()
+	lives.resize(BANDS)
 	var posts := []
-	for turn in ROUNDS:
-		var order := Run.shuffled(BANDS, dice)
-		for first in range(0, BANDS, RIVALS):
-			var who := order.slice(first, first + RIVALS)
-			# a list of whole shuffles seats every governor equally often
-			if posts.is_empty():
-				posts = Run.shuffled(GOVERNORS, dice)
-			var where := posts.slice(0, Career.PLANETS)
-			posts = posts.slice(Career.PLANETS)
-			var game := Bots.play(who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
-				where.map(func(i: int) -> PackedFloat64Array: return governors[i]), dice.randi())
-			for i in RIVALS:
-				result[0][who[i]] += game.score(i)
-			for i in Career.PLANETS:
-				result[1][where[i]] += game.kept[i]
+	for turn in GAMES:
+		var who := []
+		for seating in SEATINGS:
+			who.append_array(Run.shuffled(BANDS, dice))
+		# a list of whole shuffles seats every governor equally often
+		if posts.is_empty():
+			posts = Run.shuffled(GOVERNORS, dice)
+		var where := posts.slice(0, Career.PLANETS)
+		posts = posts.slice(Career.PLANETS)
+		var game := Bots.play(Measures.career_of(kind, dice.randi()), who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
+			where.map(func(i: int) -> PackedFloat64Array: return governors[i]), bands)
+		for band in mini(who.size(), game.force.size()):
+			if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
+				result[0][who[band]] += game.score(band)
+				lives[who[band]] += 1
+		for i in Career.PLANETS:
+			result[1][where[i]] += game.kept[i]
+	for i in BANDS:
+		result[0][i] /= maxi(lives[i], 1)
 	return result
 
 

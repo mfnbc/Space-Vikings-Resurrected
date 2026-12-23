@@ -44,21 +44,25 @@ static func random_style(dials: int, dice: RandomNumberGenerator) -> PackedFloat
 	return style
 
 
-static func play(bands: Array, governors: Array, from_seed: int) -> Career:
-	var game := Career.new(from_seed, bands.size())
-	for season in Career.SEASONS:
-		play_season(game, bands, governors)
+## A whole game. For `bands`, `governors` and `pool` see play_season.
+static func play(game: Career, bands: Array, governors: Array, pool: Array) -> Career:
+	while game.season < Career.SEASONS:
+		play_season(game, bands, governors, pool)
 	return game
 
 
-static func play_season(game: Career, bands: Array, governors: Array) -> void:
+## `bands` has the style of each band by its number. Those who set out without one have one of `pool`, which is added to it.
+static func play_season(game: Career, bands: Array, governors: Array, pool: Array) -> void:
 	game.begin()
+	while bands.size() < game.force.size():
+		bands.append(pool[game.dice.randi_range(0, pool.size() - 1)])
 	for planet in Career.PLANETS:
 		if game.holder[planet] != Career.NOBODY and not _granted(governors[planet], game, planet, game.holder[planet], game.share[planet]):
 			game.dismiss(planet)
-	var first := game.dice.randi_range(0, game.bands - 1)
-	for i in game.bands:
-		act(game, (first + i) % game.bands, bands, governors)
+	var order := game.out.duplicate()
+	var first := game.dice.randi()
+	for i in order.size():
+		act(game, order[(first + i) % order.size()], bands, governors)
 	game.end()
 
 
@@ -83,14 +87,14 @@ static func act(game: Career, band: int, bands: Array, governors: Array) -> void
 	if open and _granted(governors[planet], game, planet, band, style[ASK] * LAND):
 		game.settle(band, planet, style[ASK] * LAND)
 		return
-	if game.opinion(planet, game.names[band])[0] > style[DEMAND] * FEARED:
+	if game.opinion(planet, band)[0] > style[DEMAND] * FEARED:
 		var ask := BandRules.LOOT_KEPT * style[TAKE] * game.output[planet]
 		if _paid(governors[planet], game, planet, band, ask):
 			game.pay(band, planet, ask)
 			if game.dice.randf() < style[LEAVE]:
 				return
 		else:
-			game.write("refused", game.names[band], planet, ask)
+			game.write("refused", band, planet, ask)
 	game.raid(band, planet, style[TAKE])
 
 
@@ -112,7 +116,7 @@ static func target(game: Career, band: int) -> int:
 
 
 static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int, ask: float) -> bool:
-	return ask <= 2.0 * style[FEAR] * game.opinion(planet, game.names[band])[0] * Career.chance(game.force[band], game.help(planet))
+	return ask <= 2.0 * style[FEAR] * game.opinion(planet, band)[0] * Career.chance(game.force[band], game.help(planet))
 
 
 ## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
@@ -122,10 +126,10 @@ static func grants(style: PackedFloat64Array, game: Career, planet: int, band: i
 	if part > style[GIVE] * LAND:
 		return false
 	var crew := game.force[band]
-	var known := game.opinion(planet, game.names[band])
+	var known := game.opinion(planet, band)
 	var harm := known[0] * Career.chance(crew, 0.0)
-	for who in game.deeds.size():
-		if who != game.names[band]:
+	for who: int in game.minds(planet):
+		if who != band:
 			harm += game.opinion(planet, who)[0] * (Career.chance(1.0, 0.0) - Career.chance(1.0, crew))
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
 	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting / Career.PLANETS > part

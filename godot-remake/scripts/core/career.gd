@@ -2,8 +2,8 @@ extends RefCounted
 ## The smallest game of a raider's career: bands out of a crowded home, and six planets on a ring, too remote for help in time.
 ## A season: ordinary ships arrive, planets recover, each band makes one visit or goes home, planets bring in what is left.
 ## Money is in seasons of one planet's full output. Who chooses is in career_bots.gd. Held by tests/check_career.gd.
-## A band sets out with a full crew, a full tank, no money and a new name. Nobody lends to it, and it can end; then another sets
-## out in its seat, a stranger. One set of rules for all, persons too.
+## A band sets out with a full crew, a full tank, no money and a new name. Nobody lends to it, and it can end. How many set out
+## follows from what is known at home (_followers). One set of rules for all, persons too.
 ## Whoever loses a raid, attacker or protector, loses the same. A protector fills his crew as at home, with his
 ## own money, but for what a court wore away (life.gd).
 ## What is known: each place writes what happens there in its own ledger, a line a deed, and no line ever changes. What a place
@@ -16,16 +16,18 @@ const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
 const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 const PLANETS := 6
-const SEASONS := 60
+const SEASONS := 200
+const LIFE := 60  ## the seasons over which a band's life is judged, and a person's lasts
+const MOST := 100  ## living bands, for the computer's sake only
 const NOBODY := -1
 const HOME := -1
 ## From a planet to its sponsor, who sends expeditions, and to the bands' home; what a ship holds.
 const SPONSOR_LY := 30.0
 const HOME_LY := 15.0
-const HOME_LATE := 3  ## seasons until a dead band is replaced
 const TANK := 62.0
 ## A full crew is a force of 1: its price, the parts that leave in a season abroad, die in a lost raid, die in an expedition.
 const CREW_PRICE := 0.3
+const OUTFIT := CREW_PRICE + TANK * NewsRules.ENERGY_PRICE  ## what a new band's crew and tank are worth
 const DESERT := 0.05
 const LOSS := 0.25
 const STRUCK := 0.5
@@ -42,51 +44,50 @@ const FADE := 0.97  ## what is left of a danger a season later
 enum { SEASON, WHAT, WHO, PLACE, AMOUNT, SPENT, MAKES, GUARD_NAME, LINE }
 
 var dice := RandomNumberGenerator.new()
-var bands: int
 var season := 0
-## By band: crew, fuel, loot aboard, money safe, the planet it is at or HOME, the planet it holds land on, the season it sets out.
+## The living bands in the order they set out. A band's number is its name, and no number is used twice.
+var out: PackedInt32Array
+## By band: crew, fuel, loot aboard, money safe, the planet it is at or HOME, the planet it holds land on, what it had after LIFE seasons.
 var force: PackedFloat64Array
 var fuel: PackedFloat64Array
 var loot: PackedFloat64Array
 var hoard: PackedFloat64Array
 var place: PackedInt32Array
 var land: PackedInt32Array
-var due: PackedInt32Array
-var names: PackedInt32Array  ## of the bands now in the seats: 0, 1, 2 and on in the order they set out, so the first have their seats'
+var worth: PackedFloat64Array
 ## The crew a protector may hire: what he lacked when he got land and lost to raids and expeditions since, less whom he hired.
 var lost: PackedFloat64Array
 ## By place, HOME last: its ledger, which all know to begin with a full planet and no protector, and its book, how many lines
 ## of each ledger it knows.
 var ledgers: Array[Array] = []
 var books: Array[PackedInt32Array] = []
-## The same lines by the name of the band, and all as they were written. The second is for tests and tellers, nobody in the game reads it.
+## The same lines by band, and all as they were written. The second is for tests and tellers, nobody in the game reads it.
 var deeds: Array[Array] = []
 var history: Array[Array] = []
-var hunts: Array[Array] = []  ## expeditions under way: [season due, seat of the band]
+var hunts: Array[Array] = []  ## expeditions under way: [season due, band]
 ## By planet: output, what its governor kept, his protector and that man's share of the output.
 var output := _row(PLANETS, 1.0)
 var kept := _row(PLANETS, 0.0)
 var holder: PackedInt32Array = [NOBODY, NOBODY, NOBODY, NOBODY, NOBODY, NOBODY]
 var share := _row(PLANETS, 0.0)
 
+var _heard: PackedInt32Array  # home's book when people last set out
+## What each place makes of the names in its book, by name: [danger, the season it is from, word]. Worked out from the lines
+## known, and again when there are more; `_read` is the book it was worked out from.
+var _minds: Array[Dictionary] = []
+var _read: Array[PackedInt32Array] = []
 
-func _init(from_seed: int, of_bands: int = 4) -> void:
+
+func _init(from_seed: int, of_bands: int = 0) -> void:
 	dice.seed = from_seed
-	bands = of_bands
-	force = _row(bands, 1.0)
-	fuel = _row(bands, TANK)
-	loot = _row(bands, 0.0)
-	hoard = _row(bands, 0.0)
-	lost = _row(bands, 0.0)
-	place = PackedInt32Array(Array(_row(bands, HOME)))
-	land = PackedInt32Array(Array(_row(bands, NOBODY)))
-	due = PackedInt32Array(Array(_row(bands, -1.0)))
 	for at in PLANETS + 1:
 		ledgers.append([[0, "", NOBODY, at, 0.0, 0.0, 1.0, NOBODY, 0]])
 		books.append(PackedInt32Array(Array(_row(PLANETS + 1, 1.0))))
-	for band in bands:
-		names.append(band)
-		deeds.append([])
+		_minds.append({})
+		_read.append(books[at].duplicate())
+	_heard = books[HOME].duplicate()
+	for band in of_bands:
+		set_out()
 
 
 static func _row(count: int, value: float) -> PackedFloat64Array:
@@ -108,7 +109,7 @@ func help(planet: int) -> float:
 ## Writes a deed into the ledger of the place where it was done, as it left the place.
 func write(what: String, who: int, at: int, amount: float = 0.0, spent: float = 0.0, date: int = season) -> void:
 	var guard := holder[at] if at != HOME else NOBODY
-	var line := [date, what, who, at, amount, spent, output[at] if at != HOME else 1.0, names[guard] if guard != NOBODY else NOBODY, ledgers[at].size()]
+	var line := [date, what, who, at, amount, spent, output[at] if at != HOME else 1.0, guard, ledgers[at].size()]
 	ledgers[at].append(line)
 	books[at][at] += 1
 	deeds[who].append(line)
@@ -137,18 +138,40 @@ func newest(at: int, planet: int) -> Array:
 	return ledgers[planet][books[at][planet] - 1]
 
 
+## The lines a place knows that are not in the older book `old`.
+func _since(old: PackedInt32Array, at: int) -> Array:
+	var lines := []
+	for from in old.size():
+		if books[at][from] > old[from]:
+			lines.append_array(ledgers[from].slice(old[from], books[at][from]))
+	return lines
+
+
+## What a place makes of all who are named in its book and of whom it does not say that they are dead.
+func minds(at: int) -> Dictionary:
+	if _read[at] != books[at]:
+		var named := {}
+		for line: Array in _since(_read[at], at):
+			named[line[WHO]] = true
+		_read[at] = books[at].duplicate()
+		for who: int in named:
+			_judge(at, who)
+	return _minds[at]
+
+
 ## What the lines known at a place make of a name: the loss to expect of his raid, and how good his word is, 0 to 1. To raid whoever has
-## paid you this season is to break it. Of one they say is dead they make what they do of a stranger. A band does one
-## season's deeds in one place, so its lines are in order whatever ledgers they are from.
-func opinion(at: int, who: int) -> PackedFloat64Array:
+## paid you this season is to break it. A band does one season's deeds in one place, so its lines are in order whatever
+## ledgers they are from.
+func _judge(at: int, who: int) -> void:
 	var danger := 0.0
 	var word := 0.5
 	var last := 0
 	var paid := NOBODY
 	var book := books[at]
 	var lines := deeds[who]
-	if not lines.is_empty() and lines[-1][WHAT] == "dead" and lines[-1][LINE] < book[lines[-1][PLACE]]:
-		return [danger, word]
+	if lines[-1][WHAT] == "dead" and lines[-1][LINE] < book[lines[-1][PLACE]]:
+		_minds[at].erase(who)
+		return
 	for line: Array in lines:
 		if line[LINE] >= book[line[PLACE]]:
 			continue
@@ -162,7 +185,49 @@ func opinion(at: int, who: int) -> PackedFloat64Array:
 		elif what == "paid" or what == "defended":
 			word += RISE * (1.0 - word)
 			paid = date if what == "paid" else paid
-	return [danger * pow(FADE, season - last), word]
+	_minds[at][who] = [danger, last, word]
+
+
+## The danger and the word of a name as a place sees them now. A name not in its book, or that it says is dead, is a stranger's.
+func opinion(at: int, who: int) -> PackedFloat64Array:
+	var mind: Array = minds(at).get(who, [0.0, season, 0.5])
+	return [mind[0] * pow(FADE, season - mind[1]), mind[2]]
+
+
+## A band sets out: a stranger with a full crew, a full tank and no money, who knows what home does. Returns its number.
+func set_out() -> int:
+	var band := force.size()
+	force.append(1.0)
+	fuel.append(TANK)
+	loot.append(0.0)
+	hoard.append(0.0)
+	lost.append(0.0)
+	worth.append(0.0)
+	place.append(HOME)
+	land.append(NOBODY)
+	deeds.append([])
+	out.append(band)
+	write("new", band, HOME)
+	return band
+
+
+## What a line promises those who hear it at home: loot is what it is, land is its share of what the planet made for as long as
+## anybody here looks ahead. No line tells of a gain that was not made, and none says why a ship is late.
+static func _gain(line: Array) -> float:
+	if line[WHAT] == "home":
+		return line[AMOUNT]
+	return line[AMOUNT] * line[MAKES] * GovernanceRules.HORIZON if line[WHAT] == "land" else 0.0
+
+
+## How many set out by what home has heard since the last did: as many as the gains it tells of would fit out, a fraction being
+## a chance. If home knows of nobody abroad one goes all the same.
+func _followers() -> int:
+	var gains := 0.0
+	for line: Array in _since(_heard, HOME):
+		gains += _gain(line)
+	_heard = books[HOME].duplicate()
+	var many := int(gains / OUTFIT + dice.randf())
+	return maxi(many, int(minds(HOME).keys().all(func(who: int) -> bool: return place[who] == HOME)))
 
 
 func begin() -> void:
@@ -172,20 +237,17 @@ func begin() -> void:
 		output[planet] += BandRules.RECOVERY * (1.0 - output[planet])
 	for hunt in hunts:
 		var band: int = hunt[1]
-		if hunt[0] == season and place[band] != HOME and dice.randf() < strike:
-			write("struck", names[band], place[band], loot[band])
+		if hunt[0] == season and alive(band) and place[band] != HOME and dice.randf() < strike:
+			write("struck", band, place[band], loot[band])
 			loot[band] = 0.0
 			_lose(band, STRUCK)
 	hunts = hunts.filter(func(hunt: Array) -> bool: return hunt[0] > season)
-	for band in bands:
-		if due[band] == season:
-			names[band] = deeds.size()
-			deeds.append([])
-			write("new", names[band], HOME)
+	for i in mini(_followers(), MOST - out.size()):
+		set_out()
 
 
 func alive(band: int) -> bool:
-	return due[band] <= season
+	return band in out
 
 
 ## A band that lost keeps `part` of its crew, and is wiped out with a chance of what it then lacks of a full one.
@@ -196,17 +258,14 @@ func _lose(band: int, part: float) -> void:
 		_die(band)
 
 
-## His land falls empty. By the time another sets out in his seat no expedition is under way against it.
+## His land falls empty.
 func _die(band: int) -> void:
 	if land[band] != NOBODY:
 		_empty(land[band])
-	write("dead", names[band], place[band], hoard[band], loot[band])
+	write("dead", band, place[band], hoard[band], loot[band])
 	hoard[band] = 0.0
 	loot[band] = 0.0
-	force[band] = 1.0
-	fuel[band] = TANK
-	place[band] = HOME
-	due[band] = season + HOME_LATE
+	out.remove_at(out.find(band))
 
 
 ## What a raid promises the band by the newest it knows. A guard it cannot see it takes to have a full crew.
@@ -231,7 +290,7 @@ func go_home(band: int) -> void:
 	var refuel := fill * NewsRules.ENERGY_PRICE
 	var cost := minf(refuel + _hire(band, 1.0 - force[band], purse - refuel), purse)
 	_bring(books[place[band]], HOME)
-	write("home", names[band], HOME, loot[band], cost)
+	write("home", band, HOME, loot[band], cost)
 	hoard[band] = purse - cost
 	loot[band] = 0.0
 	fuel[band] += fill
@@ -252,12 +311,12 @@ func raid(band: int, planet: int, part: float) -> bool:
 		_plunder(band, planet, part, "raid")
 		var guard := holder[planet]
 		if guard != NOBODY:
-			write("overrun", names[guard], planet)
+			write("overrun", guard, planet)
 			_lose(guard, 1.0 - LOSS)
 		return true
-	write("beaten", names[band], planet)
+	write("beaten", band, planet)
 	if holder[planet] != NOBODY:
-		write("defended", names[holder[planet]], planet)
+		write("defended", holder[planet], planet)
 	_lose(band, 1.0 - LOSS)
 	return false
 
@@ -266,7 +325,7 @@ func _plunder(band: int, planet: int, part: float, what: String) -> void:
 	var loss := part * output[planet]
 	output[planet] -= loss
 	loot[band] += BandRules.LOOT_KEPT * loss
-	write(what, names[band], planet, loss)
+	write(what, band, planet, loss)
 	_provoke(band, loss)
 
 
@@ -279,7 +338,7 @@ func _provoke(band: int, amount: float) -> void:
 func pay(band: int, planet: int, amount: float) -> void:
 	kept[planet] -= amount
 	loot[band] += amount
-	write("paid", names[band], planet, amount)
+	write("paid", band, planet, amount)
 	_provoke(band, amount)
 
 
@@ -288,11 +347,11 @@ func settle(band: int, planet: int, part: float) -> void:
 	share[planet] = part
 	land[band] = planet
 	lost[band] = 1.0 - force[band]
-	write("land", names[band], planet, part)
+	write("land", band, planet, part)
 
 
 func dismiss(planet: int, what: String = "dismissed") -> void:
-	var who := names[holder[planet]]
+	var who := holder[planet]
 	_empty(planet)
 	write(what, who, planet)
 
@@ -311,22 +370,32 @@ func end() -> void:
 	for planet in PLANETS:
 		var part := share[planet] * output[planet] if holder[planet] != NOBODY else 0.0
 		kept[planet] += output[planet] - part
-		hoard[maxi(holder[planet], 0)] += part
-	for band in bands:
+		if part > 0.0:
+			hoard[holder[planet]] += part
+	for band in out:
 		if place[band] != HOME and land[band] == NOBODY:
 			force[band] *= 1.0 - DESERT
-	for band in bands:
+	for band in out:
 		lost[band] = clampf(1.0 - force[band], 0.0, lost[band])  # who has a full crew misses nobody
 		if land[band] != NOBODY and lost[band] > 1e-9 and hoard[band] > 0.0:
 			var cost := minf(_hire(band, lost[band], hoard[band]), hoard[band])
 			hoard[band] -= cost
 			lost[band] -= cost / CREW_PRICE
-			write("hired", names[band], land[band], cost)
+			write("hired", band, land[band], cost)
 	season += 1
+	for band in out:
+		if age(band) == LIFE:
+			worth[band] = hoard[band] + loot[band]
 
 
-## What the life of the band that first had this seat was worth: what it has, or had put by when it ended.
+## Seasons since a band set out.
+func age(band: int) -> int:
+	return season - deeds[band][0][SEASON]
+
+
+## What a life of at most LIFE seasons was worth: what the band had then, or has, or had put by when it ended before.
 func score(band: int) -> float:
-	if not deeds[band].is_empty() and deeds[band][-1][WHAT] == "dead":
-		return deeds[band][-1][AMOUNT]
-	return hoard[band] + loot[band]
+	var last: Array = deeds[band][-1]
+	if last[WHAT] == "dead" and last[SEASON] - deeds[band][0][SEASON] < LIFE:
+		return last[AMOUNT]
+	return worth[band] if age(band) >= LIFE else hoard[band] + loot[band]

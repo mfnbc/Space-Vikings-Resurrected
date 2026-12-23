@@ -100,51 +100,62 @@ func _is(what: String, ok: bool) -> void:
 ## Whatever happens on the planets he is not at leaves the chart as it is.
 func _chart_is_blind(play: Play, life: Life) -> void:
 	var game := life.game
+	var other := 1 if life.you == 0 else 0
 	var before := play.chart(life)
 	var output := game.output.duplicate()
 	for planet in Career.PLANETS:
-		if planet != game.place[Life.YOU]:
+		if planet != game.place[life.you]:
 			game.output[planet] = 0.123
-			game.write("raid", 3, planet, 0.77)
+			game.write("raid", other, planet, 0.77)
 	for line in before.split("\n"):
 		_is("a row fits: " + line, line.length() <= Play.WIDE)
 	_is("the chart shows only what ships have brought", play.chart(life) == before)
 	game.output = output
 	for planet in Career.PLANETS:
-		if planet != game.place[Life.YOU]:
+		if planet != game.place[life.you]:
 			game.ledgers[planet].pop_back()
 			game.books[planet][planet] -= 1
-			game.deeds[3].pop_back()
+			game.deeds[other].pop_back()
 			game.history.pop_back()
 
 
+## The person is alone in the world with two bands who set out after him.
+func _alone(from_seed: int) -> Life:
+	var life := Life.new(from_seed)
+	for i in 2:
+		life.game.set_out()
+		life.bands.append(life.pool[0])
+	return life
+
+
 ## Planet `at` knows the person for terrible raids and for a man of his word.
-func _make_name(game: Career, at: int) -> void:
+func _make_name(life: Life, at: int) -> void:
+	var game := life.game
 	for i in 60:
-		game.write("defended", Life.YOU, at)
+		game.write("defended", life.you, at)
 	for i in 8:
-		game.write("raid", Life.YOU, at, 0.9)
+		game.write("raid", life.you, at, 0.9)
 
 
 ## His crew becomes his seat's force and his seat's force his crew.
 func _seats() -> void:
 	for crew: float in [1.0, 0.6, 0.1]:
-		var life := Life.new(3)
+		var life := _alone(3)
 		var game := life.game
-		game.travel(Life.YOU, 2)
-		game.force[Life.YOU] = crew
-		_make_name(game, 2)
-		_is("he is given land", life.ask_land(0.01) and game.holder[2] == Life.YOU)
+		game.travel(life.you, 2)
+		game.force[life.you] = crew
+		_make_name(life, 2)
+		_is("he is given land", life.ask_land(0.01) and game.holder[2] == life.you)
 		_near("a quarter a crew", life.court.force[life.seat], crew / 4.0)
 		_near("one in all", _sum(life.court.force), 1.0)
 		_is("he does not rule", not life.rules())
 		life._leave()
-		_near("he leaves with his crew", game.force[Life.YOU], crew)
-		_is("and without land", life.court == null and game.land[Life.YOU] == Career.NOBODY and game.holder[2] == Career.NOBODY)
+		_near("he leaves with his crew", game.force[life.you], crew)
+		_is("and without land", life.court == null and game.land[life.you] == Career.NOBODY and game.holder[2] == Career.NOBODY)
 		_near("having sacked it as any band does", game.output[2], 0.5)
-		_near("and broken his word", game.opinion(2, Life.YOU)[1], 0.0)
-	var life := Life.new(3)
-	life.game.force[Life.YOU] = SURE
+		_near("and broken his word", game.opinion(2, life.you)[1], 0.0)
+	var life := _alone(3)
+	life.game.force[life.you] = SURE
 	life.go(0)
 	life.raid(0.18)
 	_near("18 is 18", life.game.history[-1][4], 0.18, 1e-8)
@@ -153,17 +164,17 @@ func _seats() -> void:
 
 ## A governor who gives nothing keeps nobody: the person is out before he acts, his seat with his land, and roams that season.
 func _sent_away() -> void:
-	var life := Life.new(3)
+	var life := _alone(3)
 	var person := Habits.Habit.new([1.0, true, 999, 0.0, Habits.NEVER])
-	_make_name(life.game, 2)
+	_make_name(life, 2)
 	life.go(2)
 	_is("he has land", life.ask_land(0.01))
 	life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 	life.play_season(person)
-	_is("and is told to go", life.game.history.any(func(deed: Array) -> bool: return deed.slice(0, 4) == [0, "dismissed", Life.YOU, 2]))
-	_is("from the court too", life.court == null and life.game.land[Life.YOU] == Career.NOBODY)
+	_is("and is told to go", life.game.history.any(func(deed: Array) -> bool: return deed.slice(0, 4) == [0, "dismissed", life.you, 2]))
+	_is("from the court too", life.court == null and life.game.land[life.you] == Career.NOBODY)
 	_is("and raids elsewhere at once", life.game.history.any(func(deed: Array) -> bool:
-		return deed[2] == Life.YOU and deed[1] in ["raid", "beaten"] and deed[3] != 2))
+		return deed[2] == life.you and deed[1] in ["raid", "beaten"] and deed[3] != 2))
 
 
 ## Band 1 gets past the person at his court on planet 2. His seat, a quarter of the court's force, loses a quarter of itself and then
@@ -172,16 +183,16 @@ func _sent_away() -> void:
 func _overrun() -> void:
 	var dead := 0
 	for i in 400:
-		var life := Life.new(i)
+		var life := _alone(i)
 		var game := life.game
-		_make_name(game, 2)
+		_make_name(life, 2)
 		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
 		life.go(2)
 		_is("he has land", life.ask_land(0.01))
 		game.force[1] = SURE
 		game.travel(1, 2)
 		_is("they get past him", game.raid(1, 2, 0.3))
-		if not game.alive(Life.YOU):
+		if not game.alive(life.you):
 			dead += 1
 			_is("his land is empty", game.holder[2] == Career.NOBODY)
 			life.play_season(Habits.Habit.new([]))
@@ -190,80 +201,91 @@ func _overrun() -> void:
 		if i % 4 == 0:
 			life.court.force[life.seat] = 0.5
 		var money: float = [1.0, 0.015, 0.0][i % 3]
-		game.hoard[Life.YOU] = money
+		game.hoard[life.you] = money
 		game.share[2] = 0.0
 		game.end()
 		life._feel()
 		var hired: float = [0.25, 0.05, 0.0][i % 3]
-		_near("his crew", game.force[Life.YOU], 0.75 + hired)
+		_near("his crew", game.force[life.you], 0.75 + hired)
 		_near("his seat", life.court.force[life.seat], (0.375 if i % 4 == 0 else 0.1875) + hired / 4.0)
-		_near("his money", game.hoard[Life.YOU], money - 0.3 * hired)
+		_near("his money", game.hoard[life.you], money - 0.3 * hired)
 		life._feel()
 		_near("and only once", life.court.force[life.seat], (0.375 if i % 4 == 0 else 0.1875) + hired / 4.0)
 	# what the court wore away stays away: of 0.8 of a crew a raid leaves 0.6, and he hires back 0.2
 	for i in 8:
-		var life := Life.new(i)
+		var life := _alone(i)
 		var game := life.game
-		_make_name(game, 2)
+		_make_name(life, 2)
 		life.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
 		life.go(2)
 		life.ask_land(0.01)
-		game.hoard[Life.YOU] = 1.0
+		game.hoard[life.you] = 1.0
 		life.court.force[life.seat] = 0.2
-		game.force[Life.YOU] = life._crew()
+		game.force[life.you] = life._crew()
 		game.end()
 		life._feel()
 		_near("a seat worn by the court hires nobody", life.court.force[life.seat], 0.2)
-		_near("nor pays", game.hoard[Life.YOU], 1.0 + 0.01)
+		_near("nor pays", game.hoard[life.you], 1.0 + 0.01)
 		game.force[1] = SURE
 		game.raid(1, 2, 0.3)
-		if game.alive(Life.YOU):
+		if game.alive(life.you):
 			game.end()
 			life._feel()
 			_near("a raid's dead are replaced and no more", life.court.force[life.seat], 0.2)
 	# who comes with 0.8 of a crew has a fifth of the court, hires the rest the same season, and nobody for what the court then wears
-	var late := Life.new(3)
+	var late := _alone(3)
 	late.governors[2] = PackedFloat64Array([0.0, 0.0, 0.0, 1.0])
-	_make_name(late.game, 2)
+	_make_name(late, 2)
 	late.go(2)
-	late.game.force[Life.YOU] = 0.8
-	late.game.hoard[Life.YOU] = 1.0
+	late.game.force[late.you] = 0.8
+	late.game.hoard[late.you] = 1.0
 	_is("he comes short and has land", late.ask_land(0.01))
 	_near("a fifth of the court", late.court.force[late.seat], 0.2)
 	for season in 2:
 		late.game.end()
 		late._feel()
 		_near("then a quarter, then what the court left him", late.court.force[late.seat], [0.25, 0.225][season])
-		_near("paid for once", late.game.hoard[Life.YOU], 1.0 - 0.06 + 0.01 * (season + 1))
+		_near("paid for once", late.game.hoard[late.you], 1.0 - 0.06 + 0.01 * (season + 1))
 		late.court.force[late.seat] = 0.225
-		late.game.force[Life.YOU] = late._crew()
+		late.game.force[late.you] = late._crew()
 	_near("one in four dies at court", dead / 400.0, 0.25, 0.08)
 
 
-## A person who makes by hand the moves a style would is, deed for deed, a band with that style, until he has land or is dead.
+## A person who makes by hand the moves a style would is, deed for deed, a band with that style, until he has land or his life is over,
+## whatever season he sets out in.
 func _twins() -> void:
 	var ends := {"land": 0, "dead": 0, "neither": 0}
+	var late := 0
 	for from_seed in 4 * LIVES:
-		var life := Life.new(from_seed)
-		var style: PackedFloat64Array = life.rivals[from_seed % Life.RIVALS]
+		var starts := 0 if from_seed % 4 == 0 else hash(from_seed) % Career.SEASONS
+		var life := Life.new(from_seed, starts)
+		var style: PackedFloat64Array = life.pool[from_seed % life.pool.size()]
 		var person := Habits.Twin.new(life, style)
-		var game := Career.new(from_seed, Life.RIVALS + 1)
+		var game := Career.new(from_seed)
+		var bands := []
+		while game.season < starts:
+			Bots.play_season(game, bands, life.governors, life.pool)
+		_is("he is the next to set out", game.set_out() == life.you and game.season == starts)
+		bands.append(style)
 		var end := "neither"
-		for season in Career.SEASONS:
+		for season in Career.LIFE:
 			life.play_season(person)
-			Bots.play_season(game, [style] + life.rivals, life.governors)
-			end = "land" if life.court != null else "neither" if life.game.alive(Life.YOU) else "dead"
+			Bots.play_season(game, bands, life.governors, life.pool)
+			end = "land" if life.court != null else "neither" if life.game.alive(life.you) else "dead"
 			if end != "neither":
 				break
+		_is("his life is over", end == "land" or life.over())
 		ends[end] += 1
+		late += int(starts > 0)
 		_is("as many deeds", life.game.history.size() == game.history.size())
 		for i in mini(game.history.size(), life.game.history.size()):
 			var one: Array = life.game.history[i]
 			_is("the same deed", one.slice(0, 4) == game.history[i].slice(0, 4) and absf(one[4] - game.history[i][4]) < 1e-6)
 		_is("the same books", life.game.books == game.books)
-		for band in game.bands:
+		_is("the same are alive", life.game.out == game.out)
+		for band in game.force.size():
 			_near("the same money", life.game.score(band), game.score(band), 1e-6)
-	print("  %d lives as a rival's twin, the same to the first of: %s" % [4 * LIVES, ends])
+	print("  %d lives as an evolved band's twin, %d of them begun later than the first season, the same to the first of: %s" % [4 * LIVES, late, ends])
 
 
 func _lives() -> void:
@@ -279,7 +301,7 @@ func _lives() -> void:
 			_is("no line is wider than %d: %s" % [Play.WIDE, line], line.length() <= Play.WIDE)
 		_money(first.led)
 		for deed in first.led.game.history:
-			if deed[2] == Life.YOU:
+			if deed[2] == first.led.you:
 				seen[deed[1]] = true
 		for part in 3:
 			tally[part] += first.tally[part]
@@ -299,7 +321,7 @@ func _lead(from_seed: int) -> Scripted:
 	var play := Scripted.new()
 	play.dice.seed = from_seed
 	play.check = _chart_is_blind
-	play.live(from_seed)
+	play.live(from_seed, from_seed * 5 % Career.SEASONS if from_seed % 2 == 1 else 0)
 	return play
 
 
@@ -308,23 +330,26 @@ func _money(life: Life) -> void:
 	var game := life.game
 	var made := 0.0
 	var output := Career._row(Career.PLANETS, 1.0)
+	var by := range(game.season).map(func(_season: int) -> Array: return [])
+	for deed in game.history:
+		by[deed[0]].append(deed)
 	for season in game.season:
 		for planet in Career.PLANETS:
 			output[planet] += 0.05 * (1.0 - output[planet])
-		for deed in game.history:
-			if deed[0] == season and deed[1] in ["raid", "betrayal"]:
+		for deed: Array in by[season]:
+			if deed[1] in ["raid", "betrayal"]:
 				output[deed[3]] -= deed[4]
 				made += 0.5 * deed[4]
-			elif deed[0] == season and deed[1] in ["home", "struck", "hired"]:
+			elif deed[1] in ["home", "struck", "hired"]:
 				made -= deed[5 if deed[1] == "home" else 4]
-			elif deed[0] == season and deed[1] == "dead":
+			elif deed[1] == "dead":
 				made -= deed[4] + deed[5]
 		made += _sum(output)
 	_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made - life.wasted, 1e-7)
 	_is("uneven rule makes nothing", life.wasted >= 0.0)
 	if life.court != null:
 		_near("the court's force is whole", _sum(life.court.force), 1.0, 0.2)
-		_near("his crew is his seat's", game.force[Life.YOU], minf(1.0, 4.0 * life.court.force[life.seat]))
+		_near("his crew is his seat's", game.force[life.you], minf(1.0, 4.0 * life.court.force[life.seat]))
 
 
 func _sum(values: PackedFloat64Array) -> float:
