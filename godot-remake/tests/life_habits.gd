@@ -1,6 +1,7 @@
 extends Node
 ## Is there a plain habit that beats every other in scripts/core/life.gd, or a part of the life never reached or never worth
 ## it? Habits a person may fall into lead the same lives, knowing only what he would, among the same evolved rivals.
+## And is he one band among others? A person who plays by the very dials of one of his rivals is set beside that rival.
 ## It is NOT a check: it asserts nothing, prints its tables and quits.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/life_habits.tscn
@@ -14,6 +15,8 @@ const Measures = preload("res://tests/evolve_measures.gd")
 const Play = preload("res://tests/life_play.gd")
 
 const GAMES := 300
+const TWINS := 3000
+const CAUSES := {"beaten": "in a raid", "struck": "by an expedition", "home": "at home"}
 const ALWAYS := 0.0
 const NEVER := 2.0
 const NAME := 3  ## raids won that make a name
@@ -37,6 +40,7 @@ const HABITS := {
 	"a name, live on tribute": [1.0, true, 999, 0.0, NEVER, "tribute"],
 	"ask at once, above 60%, give the post": [0.18, true, 0, 0.1, 0.6, "post"],
 	"Enter at every question": ["play"],
+	"as one of his rivals, serve": ["twin"],
 }
 
 
@@ -59,7 +63,7 @@ class Habit:
 			return
 		var best := 0 if here != 0 else 1
 		for to in Career.PLANETS:
-			if to != here and _hopes(life, to) > _hopes(life, best) + 1e-6:
+			if to != here and game.hopes(Life.YOU, to) > game.hopes(Life.YOU, best) + 1e-6:
 				best = to
 		life.go(best)
 		var won := game.history.filter(func(deed: Array) -> bool: return deed[2] == Life.YOU and deed[1] == "raid").size()
@@ -69,9 +73,6 @@ class Habit:
 			game.pay(Life.YOU, best, 0.5 * game.output[best], true)
 			return
 		life.raid(dials[0])
-
-	func _hopes(life: Life, to: int) -> float:
-		return life.heard[to].output * Career.chance(life.game.force[Life.YOU], 0.0 if life.heard[to].holder == Career.NOBODY else 1.0)
 
 	func at_court(life: Life, _pot: float, _since: int) -> void:
 		seat = life.seat
@@ -98,6 +99,38 @@ class Habit:
 		return CourtBots.side([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], court.split[seat], promised * court.trust[who] * on / (on + court.force[court.ruler]))
 
 
+## Does by a person's moves what career_bots.gd does with a style. At court he serves.
+class Twin:
+	extends Habit
+	var life: Life
+	var style: PackedFloat64Array
+
+	func _init(of: Life, by: PackedFloat64Array) -> void:
+		super([0.0, false, 0, 0.0, NEVER])
+		life = of
+		style = by
+
+	func turn(_life: Life) -> void:
+		var game := life.game
+		if game.place[Life.YOU] != Career.HOME and (not life.can_go() or game.force[Life.YOU] < style[Bots.WINTER]):
+			life.go_home()
+			return
+		var to := Bots.target(game, Life.YOU)
+		life.go(to)
+		if life.ask_land(style[Bots.ASK] * Bots.LAND):
+			return
+		var ask := Bots.BandRules.LOOT_KEPT * style[Bots.TAKE] * game.output[to]
+		if game.danger[to * game.bands] > style[Bots.DEMAND] * Bots.FEARED and life.demand(ask):
+			var goes := game.dice.randf() < style[Bots.LEAVE]
+			game.pay(Life.YOU, to, ask, goes)
+			if goes:
+				return
+		game.raid(Life.YOU, to, style[Bots.TAKE])
+
+	func leaves() -> bool:
+		return life.game.dice.randf() < style[Bots.BETRAY] * Bots.TURNS
+
+
 ## life_play.gd with nobody at the keys but Enter.
 class Enter:
 	extends Play
@@ -111,13 +144,16 @@ class Enter:
 
 var _dials := []
 var _lives: Array[Dictionary] = []
+var _pairs: Array[Array] = []
 
 
 func _ready() -> void:
 	var money := {}
-	print("%d lives each. Money in hundredths of a season (standard error); median season of the first land and rule; the" % GAMES)
+	print("%d lives each. Money in hundredths of a season (standard error), for the dead what they had put by; the share of lives" % GAMES)
+	print("that end early, their median season, and of what; median season of the first land and rule; the")
 	print("share of lives he ends richer than all rivals; the share of first challenges won; seasons ruled; what rivals asked of him as ruler")
-	print("%-38s %-12s %6s  %4s  %-10s %-10s %6s %6s %6s" % ["", "money", "rivals", "wins", "land", "rule", "ruled", "first", "asked"])
+	print("%-38s %-12s %6s  %4s  %-10s %-30s %-10s %-10s %6s %6s %6s" % ["", "money", "rivals", "wins", "dead", " / ".join(CAUSES.values()), "land",
+		"rule", "ruled", "first", "asked"])
 	for named: String in HABITS:
 		_dials = HABITS[named]
 		_lives.clear()
@@ -125,8 +161,9 @@ func _ready() -> void:
 		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_lead, GAMES, -1, true))
 		money[named] = _all("money")
 		var tried := _lives.filter(func(life: Dictionary) -> bool: return life.first >= 0)
-		print("%-38s %4.0f (%2.0f)    %6.0f  %3.0f%%  %-10s %-10s %6.1f %6s %6.1f" % [named, Measures.mean(money[named]),
-			Measures.deviation(money[named]) / sqrt(GAMES), Measures.mean(_all("rivals")), 100.0 * Measures.mean(_all("won")), _when("land"),
+		print("%-38s %4.0f (%2.0f)    %6.0f  %3.0f%%  %-10s %-30s %-10s %-10s %6.1f %6s %6.1f" % [named, Measures.mean(money[named]),
+			Measures.deviation(money[named]) / sqrt(GAMES), Measures.mean(_all("rivals")), 100.0 * Measures.mean(_all("won")), _when("dead"),
+			" / ".join(CAUSES.keys().map(func(cause: String) -> String: return "%.0f%%" % (100.0 * _all("cause").count(cause) / GAMES))), _when("land"),
 			_when("rule"), Measures.mean(_all("ruled")), "-" if tried.is_empty() else "%.0f%%" % (100.0 * Measures.mean(
 				tried.map(func(life: Dictionary) -> float: return life.first))), Measures.mean(_all("visits"))])
 	print("\nAt the same seed: how often the habit of the row is richer than that of the column (columns in the order of rows), and best")
@@ -138,12 +175,68 @@ func _ready() -> void:
 		for i in GAMES:
 			best += int(HABITS.keys().all(func(other: String) -> bool: return money[one][i] >= money[other][i]))
 		print(line + "  best %.0f%%" % (100.0 * best / GAMES))
+	_twins()
 	print("done")
 	get_tree().quit()
 
 
 func _all(what: String) -> Array:
-	return _lives.map(func(life: Dictionary) -> float: return life[what])
+	return _lives.map(func(life: Dictionary) -> Variant: return life[what])
+
+
+## A person by the dials of a rival beside that rival, each up to his first land. Then the person's court is left out and his
+## seat played as a rival's, so that the money at the end is a protector's for both.
+func _twins() -> void:
+	_pairs.clear()
+	_pairs.resize(TWINS)
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_twin, TWINS, -1, true))
+	print("\nONE BAND AMONG OTHERS: a person by the dials of one of his rivals, and that rival, %d games; z of the difference" % TWINS)
+	print("  %-38s %14s %14s %6s" % ["", "person", "rival", "z"])
+	for what: String in _pairs[0][0]:
+		var one := _pairs.map(func(pair: Array) -> float: return pair[0][what])
+		var other := _pairs.map(func(pair: Array) -> float: return pair[1][what])
+		var gaps := range(TWINS).map(func(i: int) -> float: return one[i] - other[i])
+		var form := func(values: Array) -> String: return "%.2f (%.2f)" % [Measures.mean(values), Measures.deviation(values) / sqrt(TWINS)]
+		print("  %-38s %14s %14s %6.1f" % [what, form.call(one), form.call(other), Measures.mean(gaps) / maxf(Measures.deviation(gaps) / sqrt(TWINS), 1e-9)])
+
+
+func _twin(index: int) -> void:
+	var life := Life.new(index)
+	var game := life.game
+	var like := index % Life.RIVALS
+	var person := Twin.new(life, life.rivals[like])
+	var pair := [{}, {}]
+	var seats := [Life.YOU, 1 + like]
+	var early := [-1.0, -1.0]
+	for season in Career.SEASONS:
+		if life.court == null and game.alive(Life.YOU) and early[0] < 0.0:
+			life.play_season(person)
+		else:
+			Bots.play_season(game, [person.style] + life.rivals, life.governors)
+		for i in 2:
+			if early[i] < 0.0 and (game.land[seats[i]] != Career.NOBODY or not game.alive(seats[i])):
+				early[i] = 100.0 * game.score(seats[i])
+	for i in 2:
+		var told := {"raids": 0.0, "beaten": 0.0, "paid": 0.0, "home": 0.0, "struck": 0.0}
+		var landed := Career.SEASONS
+		var died := Career.SEASONS
+		for deed in game.history:
+			if deed[2] != seats[i]:
+				continue
+			if deed[1] == "dead":
+				died = deed[0]
+				break
+			if deed[1] == "land":
+				landed = mini(landed, deed[0])
+			if landed == Career.SEASONS and (deed[1] in told or deed[1] == "raid"):
+				told["raids" if deed[1] == "raid" else deed[1]] += 1.0
+		pair[i] = {"got land": float(landed < Career.SEASONS), "seasons without land": float(mini(landed, died)),
+			"died without land": float(died < Career.SEASONS and landed == Career.SEASONS)}
+		for what: String in told:
+			pair[i]["before land: " + what] = told[what]
+		pair[i]["money at first land, death or the end"] = early[i] if early[i] >= 0.0 else 100.0 * game.score(seats[i])
+		pair[i]["money of the whole life"] = 100.0 * game.score(seats[i])
+	_pairs[index] = pair
 
 
 func _when(what: String) -> String:
@@ -162,18 +255,28 @@ func _lead(index: int) -> void:
 		play.free()
 	else:
 		life = Life.new(index)
-		var habit := Habit.new(_dials)
-		for season in Career.SEASONS:
+		var habit := Twin.new(life, life.rivals[index % Life.RIVALS]) if _dials == ["twin"] else Habit.new(_dials)
+		while life.game.season < Career.SEASONS and life.game.alive(Life.YOU):
 			life.play_season(habit)
 			ruled += float(life.rules())
 		visits = habit.visits
 	var game := life.game
-	var told := {"money": 100.0 * game.score(Life.YOU), "land": -1.0, "rule": -1.0, "first": -1.0, "ruled": ruled, "visits": visits, "rivals": 0.0, "won": 1.0}
+	# his rivals live on
+	while game.season < Career.SEASONS:
+		Bots.play_season(game, [life.rivals[0]] + life.rivals, life.governors)
+	var told := {"dead": -1.0, "cause": "",
+		"money": 100.0 * game.score(Life.YOU), "land": -1.0, "rule": -1.0, "first": -1.0, "ruled": ruled, "visits": visits, "rivals": 0.0, "won": 1.0}
 	for band in range(1, game.bands):
 		told.rivals += 100.0 * game.score(band) / Life.RIVALS
 		told.won *= float(game.score(Life.YOU) > game.score(band))
+	var before := ""
 	for deed in game.history:
 		if deed[2] == Life.YOU:
+			if deed[1] == "dead":
+				told.dead = float(deed[0])
+				told.cause = before
+				break
+			before = deed[1]
 			if deed[1] in ["land", "rule"] and told[deed[1]] < 0.0:
 				told[deed[1]] = float(deed[0])
 			if deed[1] in ["rule", "failed"] and told.first < 0.0:

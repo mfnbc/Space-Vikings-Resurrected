@@ -10,6 +10,7 @@ const SHOWN: Array[int] = [0, 60, 120]
 const LAST := 2
 const BAND_NAMES: Array[String] = ["take", "demand", "leave", "ask", "betray", "winter"]
 const GOVERNOR_NAMES: Array[String] = ["fear", "trust", "look", "give"]
+const CAUSES: Array[String] = ["beaten", "struck", "home"]
 const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out"]
 const GAMES := 100
 const TEST_GAMES := 50
@@ -25,6 +26,40 @@ const SURE := 2.0
 var _jobs: Array[Dictionary] = []
 
 
+## The bands of a game, watched: how many of their trips were wasted, to a planet that made less than three quarters of what they
+## had heard or had a guard they had not heard of. With `truth` they are told what is so.
+class Watch:
+	extends RefCounted
+	var styles: Array
+	var governors: Array
+	var truth: bool
+	var wasted := 0
+
+	func _init(of: Array, under: Array, by_truth: bool) -> void:
+		styles = of
+		governors = under
+		truth = by_truth
+
+	func act(game: Career, band: int) -> void:
+		var landed := game.land[band] != Career.NOBODY
+		if truth:
+			var place := game.place[band]
+			for planet in Career.PLANETS:
+				game.place[band] = planet
+				game.look(band)
+			game.place[band] = place
+		var heard := game.heard.slice(band * Career.PLANETS, (band + 1) * Career.PLANETS)
+		var output := game.output.duplicate()
+		var holder := game.holder.duplicate()
+		var since := game.history.size()
+		Bots.act(game, band, styles, governors)
+		var deed: Array = game.history[since] if game.history.size() > since else [0, "", band, Career.HOME]
+		if landed or deed[3] == Career.HOME:
+			return
+		var known: Dictionary = heard[deed[3]]
+		wasted += int(output[deed[3]] < 0.75 * known.output or (holder[deed[3]] != Career.NOBODY and known.holder == Career.NOBODY))
+
+
 func report(runs: Array[Dictionary]) -> void:
 	var by := func(kind: String) -> Array: return runs.filter(func(run: Dictionary) -> bool: return run.kind == kind)
 	var drift: Array = by.call("drift")
@@ -34,6 +69,8 @@ func report(runs: Array[Dictionary]) -> void:
 		_dials(by.call(kind), drift, "bands", BAND_NAMES)
 		_dials(by.call(kind), drift, "governors", GOVERNOR_NAMES)
 	_careers(evolved, by.call("unpaid"))
+	_lives(evolved, by.call("unpaid"))
+	_news(evolved)
 	_direct(evolved)
 	_ways(evolved, by.call("unpaid"))
 	_runaway(evolved, "bands")
@@ -78,10 +115,12 @@ func _do(jobs: Array) -> Array[Dictionary]:
 
 
 ## Plays "games" games of the job's "governors" and "rivals", with the style "one" in seat 0 if there is one, his word held
-## at "word" if that is given. Leaves "careers", a dictionary a band and game (only of "one" if there is one).
+## at "word" if that is given. Leaves "careers", a dictionary a band and game (only of "one" if there is one), and "worlds", one a
+## game. With "truth" given the bands are watched.
 func _watch(index: int) -> void:
 	var job := _jobs[index]
 	job.careers = []
+	job.worlds = []
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([index, 7])
 	for i in job.get("games", GAMES):
@@ -89,25 +128,59 @@ func _watch(index: int) -> void:
 		bands.append_array(_draw(job.rivals, job.get("seats", 4) - bands.size(), dice))
 		var governors := _draw(job.governors, Career.PLANETS, dice)
 		var game := Career.new(dice.randi(), bands.size())
+		var watch := Watch.new(bands, governors, job.get("truth", false))
 		for season in Career.SEASONS:
 			if job.has("word"):
 				for planet in Career.PLANETS:
 					game.word[planet * game.bands] = job.word
-			Bots.play_season(game, bands, governors)
+			Bots.play_season(game, range(bands.size()).map(func(_i: int) -> Object: return watch) if job.has("truth") else bands, governors)
+		job.worlds.append(world(game).merged({"wasted": watch.wasted}))
 		for band in (1 if job.has("one") else bands.size()):
 			job.careers.append(career(game, band))
 
 
+## What happened in a game, all bands and all who took their places together: how often each deed, how many trips to a
+## planet, what they took by raids in all, and the longest spell a planet was neither raided nor paid, mean of the planets.
+static func world(game: Career) -> Dictionary:
+	var told := {"trips": 0, "raid": 0, "beaten": 0, "paid": 0, "refused": 0, "dead": 0, "land": 0, "struck": 0, "loss": 0.0, "peace": 0.0}
+	var last := PackedInt32Array()
+	last.resize(Career.PLANETS)
+	var spells := last.duplicate()
+	var trips := {}
+	for deed in game.history:
+		if deed[1] in ["raid", "beaten", "paid", "refused", "land"]:
+			trips[[deed[0], deed[2]]] = true
+		if deed[1] in told:
+			told[deed[1]] += 1
+		if deed[1] in ["raid", "paid", "betrayal"]:
+			spells[deed[3]] = maxi(spells[deed[3]], deed[0] - last[deed[3]])
+			last[deed[3]] = deed[0]
+			told.loss += deed[4] if deed[1] == "raid" else 0.0
+	told.trips = trips.size()
+	for planet in Career.PLANETS:
+		told.peace += float(maxi(spells[planet], game.season - last[planet])) / Career.PLANETS
+	return told
+
+
 ## A band's life, read from the history: when it first got land (-1 never), what it had done by then, the order of its firsts,
-## its fate (an index of FATES) and its money.
+## its fate (an index of FATES), its money, and the season (-1 never) and cause of its death. Not the lives that followed it.
 static func career(game: Career, band: int) -> Dictionary:
 	var life := {"land": -1, "raids": 0, "paid": 0, "homes": 0, "order": PackedStringArray(), "fate": 0, "score": game.score(band),
-		"seasons": 0, "struck": 0, "tributes": 0}
+		"seasons": 0, "struck": 0, "tributes": 0, "dead": -1, "cause": ""}
 	var since := 0
+	var held := false
+	var before := ""
 	for deed in game.history:
 		if deed[2] != band:
 			continue
 		var what: String = deed[1]
+		if what == "dead":
+			life.dead = deed[0]
+			life.cause = before
+			life.seasons += deed[0] - since if held else 0
+			return life
+		before = what
+		held = what == "land" or (held and what not in ["turned", "dismissed"])
 		if what in ["raid", "home", "paid", "land", "turned", "dismissed"] and what not in life.order:
 			life.order.append(what)
 		life.struck += int(what == "struck")
@@ -127,13 +200,13 @@ static func career(game: Career, band: int) -> Dictionary:
 			"dismissed":
 				life.fate = 3 if life.fate == 1 else life.fate
 				life.seasons += deed[0] - since
-	if game.land[band] != Career.NOBODY:
+	if held:
 		life.seasons += game.season - since
 	return life
 
 
 func _of(careers: Array, key: String) -> Array:
-	return careers.map(func(life: Dictionary) -> float: return life[key])
+	return careers.map(func(life: Dictionary) -> Variant: return life[key])
 
 
 func _landed(careers: Array) -> Array:
@@ -152,10 +225,55 @@ func _careers(evolved: Array, unpaid: Array) -> void:
 			line += " %-11s" % _told(jobs.map(func(job: Dictionary) -> float:
 				return Old.mean(_of(_landed(job.careers) if key in ["land", "raids", "paid", "homes", "seasons"] else job.careers, key))), "%.1f")
 		print(line + " " + " / ".join(range(FATES.size()).map(func(fate: int) -> String: return _told(jobs.map(func(job: Dictionary) -> float:
-			return float(_of(job.careers, "fate").count(float(fate))) / job.careers.size())))))
+			return float(_of(job.careers, "fate").count(fate)) / job.careers.size())))))
 		if told[0] == "evolved":
 			settled = jobs
 	_orders("evolved", settled)
+
+
+## Who dies, when and of what, and what a life is worth: of the bands that set out first.
+func _lives(evolved: Array, unpaid: Array) -> void:
+	print("\nLIVES of the first four bands of a game, to the end or to death; the dead are worth what they had put by")
+	print("  %-9s %-11s %-7s %-24s %-13s %-11s %-11s %-11s %-13s %s" % ["", "die early", "median", " / ".join(CAUSES), "without land", "dead worth",
+		"living", "all", "worth nothing", "deaths a game"])
+	for told: Array in [["random", evolved, 0], ["evolved", evolved, LAST], ["unpaid", unpaid, LAST]]:
+		var jobs := _do(told[1].map(func(run: Dictionary) -> Dictionary: return {"rivals": run.bands[told[2]], "governors": run.governors[told[2]]}))
+		var all := []
+		for job: Dictionary in jobs:
+			all.append_array(job.careers)
+		var dead := all.filter(func(life: Dictionary) -> bool: return life.dead >= 0)
+		var seasons := _of(dead, "dead")
+		seasons.sort()
+		var by_run := func(which: Callable) -> String: return _told(jobs.map(func(job: Dictionary) -> float: return which.call(job.careers)))
+		print("  %-9s %-11s %-7d %-24s %-13s %-11s %-11s %-11s %-13s %.1f" % [told[0],
+			by_run.call(func(lives: Array) -> float: return float(lives.filter(func(life: Dictionary) -> bool: return life.dead >= 0).size()) / lives.size()),
+			seasons[seasons.size() / 2] + 1 if not seasons.is_empty() else 0,
+			" / ".join(CAUSES.map(func(cause: String) -> String: return "%.0f%%" % (100.0 * _of(dead, "cause").count(cause) / maxi(dead.size(), 1)))),
+			"%.0f%%" % (100.0 * _of(dead, "land").count(-1) / maxi(dead.size(), 1)),
+			by_run.call(func(lives: Array) -> float: return _worth(lives.filter(func(life: Dictionary) -> bool: return life.dead >= 0))),
+			by_run.call(func(lives: Array) -> float: return _worth(lives.filter(func(life: Dictionary) -> bool: return life.dead < 0))),
+			by_run.call(_worth), "%.0f%%" % (100.0 * _of(all, "score").filter(func(score: float) -> bool: return score < 0.01).size() / all.size()),
+			Old.mean(jobs.map(func(job: Dictionary) -> float: return Old.mean(_of(job.worlds, "dead"))))])
+
+
+func _worth(lives: Array) -> float:
+	return Old.mean(_of(lives, "score")) if not lives.is_empty() else 0.0
+
+
+## The evolved bands as they are, and told what is so of every planet.
+func _news(evolved: Array) -> void:
+	print("\nA GAME of the evolved, all bands and their successors; and the same styles told the truth instead of old news")
+	var names: Array[String] = ["trips", "wasted", "raid", "beaten", "loss", "paid", "refused", "struck", "dead", "land", "peace"]
+	print("  %-9s" % "" + "".join(names.map(func(name: String) -> String: return " %-11s" % name)))
+	var means := []
+	for truth: bool in [false, true]:
+		var jobs := _do(evolved.map(func(run: Dictionary) -> Dictionary:
+			return {"rivals": run.bands[LAST], "governors": run.governors[LAST], "truth": truth}))
+		means.append(names.map(func(name: String) -> Array: return jobs.map(func(job: Dictionary) -> float: return Old.mean(_of(job.worlds, name)))))
+	means.append(range(names.size()).map(func(i: int) -> Array: return range(evolved.size()).map(func(run: int) -> float:
+		return means[0][i][run] - means[1][i][run])))
+	for i in 3:
+		print("  %-9s" % ["old news", "truth", "by run"][i] + "".join(means[i].map(func(values: Array) -> String: return " %-11s" % _told(values))))
 
 
 ## In what order the bands that got land did things for the first time, all runs together.
@@ -294,6 +412,7 @@ func _runaway(evolved: Array, who: String) -> void:
 			again.filter(func(job: Dictionary) -> bool: return job.z * sign > SURE).size()])
 
 
+const STRANDED := "cannot pay for the fuel to go out again, and breaks up."
 const PLACES: Array[String] = ["Aldby", "Brannoch", "Corrie", "Dunmore", "Elsing", "Farrow"]
 const TELLING := {
 	"raid": "raids %s and destroys or carries off %d%% of a season's output.",
@@ -306,6 +425,7 @@ const TELLING := {
 	"betrayal": "sacks %s from inside: %d%% of the output is gone.",
 	"dismissed": "is told by %s that it is no longer needed, and loses its land.",
 	"struck": "is caught near %s by an expedition: half the crew dead, the loot taken back.",
+	"dead": "is wiped out near %s.",
 }
 
 
@@ -338,7 +458,7 @@ static func sentence(deed: Array, telling: Dictionary) -> String:
 	return telling[deed[1]] % words
 
 
-## A band's life by `telling`, a sentence for each kind of deed.
+## The life of the band that first had a seat, by `telling`, a sentence for each kind of deed.
 static func tell(game: Career, band: int, telling: Dictionary, say: Callable) -> void:
 	for deed in game.history:
 		if deed[2] != band:
@@ -348,6 +468,12 @@ static func tell(game: Career, band: int, telling: Dictionary, say: Callable) ->
 			say.call("  Season %d: goes home with loot worth %d%% of a season's output; crew and fuel cost %d%%." % [
 				deed[0] + 1, roundi(100 * deed[4]), roundi(100 * deed[5])])
 			continue
-		say.call("  Season %d: %s" % [deed[0] + 1, sentence(deed, telling)])
+		if what == "dead" and deed[3] == Career.HOME:
+			say.call("  Season %d: %s" % [deed[0] + 1, STRANDED])
+		else:
+			say.call("  Season %d: %s" % [deed[0] + 1, sentence(deed, telling)])
+		if what == "dead":
+			say.call("  It had put by %.2f seasons of a planet's output, and %.2f was lost with it." % [deed[4], deed[5]])
+			return
 	var ending := "holding land on %s" % PLACES[game.land[band]] if game.land[band] != Career.NOBODY else "without land"
 	say.call("  After %d seasons it is %s, and worth %.2f seasons of a planet's output." % [game.season, ending, game.score(band)])

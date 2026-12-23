@@ -20,6 +20,8 @@ func _ready() -> void:
 	_news()
 	_expeditions()
 	_home()
+	_deaths()
+	_hearsay()
 	_deals()
 	_choices()
 	_histories()
@@ -53,16 +55,17 @@ func _raids() -> void:
 	_near("half is carried off", game.loot[0], 0.15)
 	game.travel(0, 3)
 	_near("fuel for a hop", game.fuel[0], 45.3)
-	game.force[0] = HOPELESS
+	game.force[2] = HOPELESS
 	game.settle(1, 3, 0.1)
-	_is("he is beaten", not game.raid(0, 3, 0.3))
+	game.travel(2, 3)
+	_is("another is beaten", not game.raid(2, 3, 0.3))
 	_near("nothing is lost", game.output[3], 1.0)
 	_near("the protector has kept his word", game.word[3 * 4 + 1], 0.55)
 	game.force[0] = 1.0
 	game.end()
 	_near("crew leaves abroad", game.force[0], 0.95)
 	_near("not from land", game.force[1], 1.0)
-	_near("nor at home", game.force[2], 1.0)
+	_near("nor at home", game.force[3], 1.0)
 	_near("the raided governor", game.kept[2], 0.7)
 	_near("the protected one", game.kept[3], 0.9)
 	_near("his protector", game.hoard[1], 0.1)
@@ -98,6 +101,7 @@ func _expeditions() -> void:
 		game.pay(0, 0, part, true)
 		_is("and for a payment of %.2f" % part, game.news.any(func(item: Array) -> bool: return item[1] == Career.NOBODY) == (part > 0.18))
 	var caught := 0
+	var ended := 0
 	for i in 3000:
 		var game := Career.new(i)
 		game.force[0] = SURE
@@ -109,16 +113,20 @@ func _expeditions() -> void:
 		for season in 3:
 			game.begin()
 			game.season += 1
-		var struck := game.force[0] < 1.0
-		caught += int(struck)
-		if struck:
+		if game.history.any(func(deed: Array) -> bool: return deed[1] == "struck"):
+			caught += 1
 			_is("not at home", i % 3 != 0)
-			_near("half the crew", game.force[0], 0.5)
-			_near("and the loot", game.loot[0], 0.0)
+			_near("without loot", game.loot[0], 0.0)
+			if game.alive(0):
+				_near("half the crew", game.force[0], 0.5)
+			else:
+				ended += 1
 	_near("caught as often as the chance says", caught / 2000.0, 0.6 * exp(-0.606), 0.04)
+	_near("and half of them die", float(ended) / caught, 0.5, 0.06)
 
 
-## Home from abroad with half a crew and 30 light-years of fuel: 0.15 for crew and 47 * 0.002 for fuel.
+## Home from abroad with half a crew and 30 light-years of fuel: 0.15 for crew and 47 * 0.002 for fuel. With 0.1 the tank is
+## filled first and 0.006 is left for a fiftieth of a crew. With 0.02 the tank gets 10, 25 in all, too little for 15 out and back.
 func _home() -> void:
 	var game := Career.new(1)
 	game.force[0] = 0.5
@@ -130,6 +138,97 @@ func _home() -> void:
 	_near("nothing aboard", game.loot[0], 0.0)
 	_near("a full crew", game.force[0], 1.0)
 	_near("a full tank", game.fuel[0], 62.0)
+	for case: Array in [[30.0, 0.1, 0.52, 62.0, true], [30.0, 0.02, 1.0, 62.0, false], [45.0, 0.0, 0.5, 30.0, true], [44.0, 0.0, 1.0, 62.0, false]]:
+		game = Career.new(1)
+		game.force[0] = 0.5
+		game.fuel[0] = case[0]
+		game.loot[0] = case[1]
+		game.place[0] = 1
+		game.go_home(0)
+		_near("he owes nobody", game.hoard[0], 0.0)
+		_near("the crew he can pay", game.force[0], case[2])
+		_near("the fuel he can pay", game.fuel[0], case[3])
+		_is("he can go out again or ends", game.alive(0) == case[4])
+
+
+## A full crew beaten keeps three quarters and dies one time in four. Band 1 dies on its land on planet 3 in season 0 with 0.7 put
+## by and 0.2 aboard: a stranger has its seat in season 3, and knows what home does: planet 4 made 0.4, 0.43 after a season.
+func _deaths() -> void:
+	var dead := 0
+	for i in 4000:
+		var game := Career.new(i)
+		if game.raid(0, 0, 0.1):
+			continue
+		dead += int(not game.alive(0))
+		if game.alive(0):
+			_near("three quarters live", game.force[0], 0.75)
+	_near("a beaten full crew dies", dead / 4000.0, 0.25 / 3.0, 0.015)
+	var game := Career.new(1)
+	game.travel(1, 3)
+	game.settle(1, 3, 0.1)
+	game.pay(1, 3, 0.2, true)
+	game.hoard[1] = 0.7
+	game.history.append([0, "raid", 0, 4, 0.6])
+	game.output[4] = 0.4
+	game.force[1] = HOPELESS
+	game._lose(1, Career.STRUCK)
+	_is("where he ended and with what", game.history[-1] == [0, "dead", 1, 3, 0.7, 0.2])
+	_is("his land is empty", game.holder[3] == Career.NOBODY and game.land[1] == Career.NOBODY)
+	_near("he takes nothing out of the game", game.hoard[1] + game.loot[1], 0.0)
+	_near("his life was worth what he put by", game.score(1), 0.7)
+	var styles := range(4).map(func(_i: int) -> PackedFloat64Array: return PackedFloat64Array([0.1, 1.0, 1.0, 1.0, 0.0, 0.0]))
+	for season in 3:
+		_is("nobody in his seat in season %d" % season, not game.alive(1))
+		var before := game.history.size()
+		Bots.act(game, 1, styles, [])
+		_is("and nobody acts", game.history.size() == before)
+		_is("he is still feared", game.danger[3 * 4 + 1] >= 0.0 and game.word[3 * 4 + 1] > 0.5)
+		game.begin()
+		game.end()
+	game.begin()
+	_is("then a stranger", game.alive(1) and game.history[-1] == [3, "new", 1, Career.HOME, 0.0])
+	for planet in Career.PLANETS:
+		_near("without a name", game.danger[planet * 4 + 1], 0.0)
+		_near("good or bad", game.word[planet * 4 + 1], 0.5)
+	_near("with a full crew", game.force[1], 1.0)
+	_near("a full tank", game.fuel[1], 62.0)
+	_near("who knows what home heard", game.heard[1 * 6 + 4].output, 0.43)
+	_near("the seat's first life counts", game.score(1), 0.7)
+
+
+## Planet 0 is raided in season 0: heard of on planet 1 a season later, across the ring and at home three later, the same in the
+## first seat as in any. A raid by a full crew on what was heard to make 0.4 promises 2/3 of it, 2/5 beside a guard.
+func _hearsay() -> void:
+	for band: int in [0, 2]:
+		for case: Array in [[1, 1], [3, 3], [Career.HOME, 3], [0, 0]]:
+			var game := Career.new(1)
+			game.place[band] = case[0]
+			game.output[0] = 0.4
+			game.history.append([0, "raid", 3, 0, 0.6])
+			for season in 5:
+				game.look(band)
+				_near("band %d at %d in season %d" % [band, case[0], season], game.heard[band * 6].output, 0.4 if season >= case[1] else 1.0)
+				game.end()
+		var game := Career.new(1)
+		game.output[2] = 0.4
+		_near("a raid by rumour", game.hopes(band, 2), 2.0 / 3.0)
+		game.travel(band, 2)
+		_near("he sees where he is", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
+		game.settle(3, 2, 0.1)
+		game.output[2] = 0.9
+		game.travel(band, 3)
+		_near("and remembers it", game.hopes(band, 2), 0.4 * 2.0 / 3.0)
+		game.travel(band, 2)
+		game.force[3] = 0.1
+		_near("with a guard, whose crew he guesses", game.hopes(band, 2), 0.9 * 0.4)
+		game = Career.new(1)
+		game.output.fill(0.1)
+		game.heard[band * 6 + 5] = {"season": 0, "output": 0.2, "holder": Career.NOBODY, "upto": 0}
+		for planet in 5:
+			game.heard[band * 6 + planet] = {"season": 0, "output": 0.1, "holder": Career.NOBODY, "upto": 0}
+		game.output[5] = 0.0
+		var drawn := range(200).map(func(_i: int) -> int: return Bots.target(game, band))
+		_near("he goes by rumour whenever he thinks of it", drawn.count(5) / 200.0, 1.0 / 3.0, 0.12)
 
 
 func _deals() -> void:
@@ -169,7 +268,7 @@ func _choices() -> void:
 	_is("nobody pays a stranger", not Bots.pays([1.0, 0.0, 0.0, 0.0], game, 0, 2, 0.01))
 
 
-## All money comes from output at a season's end and from loot, and goes to refits and expeditions.
+## All money comes from output at a season's end and from loot, and goes to refits, to expeditions and with the dead.
 func _histories() -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
@@ -188,6 +287,7 @@ func _histories() -> void:
 				_is("output is a share", game.output[planet] >= 0.0 and game.output[planet] <= 1.0)
 			for band in bands.size():
 				_is("nobody runs dry", game.fuel[band] >= 0.0 and game.force[band] > 0.0 and game.force[band] <= 1.0)
+				_is("nobody owes", game.hoard[band] >= 0.0 and game.loot[band] >= 0.0)
 		for deed in game.history:
 			match deed[1]:
 				"raid", "betrayal":
@@ -196,6 +296,8 @@ func _histories() -> void:
 					made -= deed[5]
 				"struck":
 					made -= deed[4]
+				"dead":
+					made -= deed[4] + deed[5]
 		_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made, 1e-7)
 		for value in game.danger + game.word:
 			_is("minds stay in bounds", value >= 0.0 and value <= 1.0)

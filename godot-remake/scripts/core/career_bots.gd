@@ -58,11 +58,15 @@ static func play_season(game: Career, bands: Array, governors: Array) -> void:
 			game.dismiss(planet)
 	var first := game.dice.randi_range(0, game.bands - 1)
 	for i in game.bands:
-		_act(game, (first + i) % game.bands, bands, governors)
+		act(game, (first + i) % game.bands, bands, governors)
 	game.end()
 
 
-static func _act(game: Career, band: int, bands: Array, governors: Array) -> void:
+## One band's season: a person's own, or what the style does.
+static func act(game: Career, band: int, bands: Array, governors: Array) -> void:
+	if not game.alive(band):
+		return
+	game.look(band)
 	if bands[band] is Object:
 		bands[band].act(game, band)
 		return
@@ -100,14 +104,13 @@ static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: 
 	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
 
 
-## Of two other planets drawn at random, the one where a raid promises more.
+## Of two other planets drawn at random, the one where a raid promises more by what he has heard.
 static func target(game: Career, band: int) -> int:
 	var one := game.dice.randi_range(0, Career.PLANETS - 1)
 	var two := (one + game.dice.randi_range(1, Career.PLANETS - 1)) % Career.PLANETS
 	if one == game.place[band] or two == game.place[band]:
 		return two if one == game.place[band] else one
-	var crew := game.force[band]
-	return one if game.output[one] * Career.chance(crew, game.help(one)) >= game.output[two] * Career.chance(crew, game.help(two)) else two
+	return one if game.hopes(band, one) >= game.hopes(band, two) else two
 
 
 static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int, ask: float) -> bool:
@@ -115,16 +118,17 @@ static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int
 
 
 ## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
-## away. He takes it that a band comes by once in as many seasons as there are planets, and that harm heals by RECOVERY.
+## away. He takes it that a band comes by once in as many seasons as there are planets, that harm heals by RECOVERY, and that
+## the bands he cannot see have full crews.
 static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float) -> bool:
 	if part > style[GIVE] * LAND:
 		return false
-	var force := game.force
+	var crew := game.force[band]
 	var danger := game.danger
 	var row := planet * game.bands
-	var harm := danger[row + band] * Career.chance(force[band], 0.0)
+	var harm := danger[row + band] * Career.chance(crew, 0.0)
 	for other in game.bands:
 		if other != band:
-			harm += danger[row + other] * (Career.chance(force[other], 0.0) - Career.chance(force[other], force[band]))
+			harm += danger[row + other] * (Career.chance(1.0, 0.0) - Career.chance(1.0, crew))
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
 	return pow(game.word[row + band], 2.0 * style[TRUST]) * harm * lasting / Career.PLANETS > part
