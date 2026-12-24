@@ -4,6 +4,7 @@ extends RefCounted
 
 const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
+const NewsRules = preload("res://scripts/rules/news_rules.gd")
 const Old = preload("res://tests/evolve_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
@@ -25,6 +26,8 @@ const SPAN := 5  ## seasons either side of a peak that are near it
 const DATES: Array[int] = [1, 3, 5, 7, 9, 11, 13, 15, 20, 25, 30, 40, 60, 100, 150, 200]
 const LAGS: Array[int] = [2, 5, 10, 15, 20, 25, 30, 40, 50]
 const HAPPENINGS := {"set out": "new", "die": "dead", "raids": "raid", "beaten": "beaten", "tributes": "paid", "grants": "land", "homes": "home"}
+## Where a man is when an expedition comes back to the planet that asked for it.
+const WHEREABOUTS: Array[String] = ["there still", "next to it", "further off", "on his land", "at home", "dead"]
 const BARS := " ▁▂▃▄▅▆▇█"
 ## The ways the number of bands is settled: as the game does, with home knowing at once whatever is known anywhere, and with four
 ## for good, where another replaces a dead one after LATE seasons.
@@ -80,9 +83,11 @@ func report(runs: Array[Dictionary]) -> void:
 	_seasons(jobs.evolved)
 	_single(evolved)
 	_waves(jobs)
+	_quiet(jobs)
 	_careers(evolved, jobs)
 	_births(jobs)
 	_ventures(jobs)
+	_expeditions(jobs)
 	_books(evolved)
 	_guards(evolved)
 	_ways(evolved)
@@ -200,8 +205,66 @@ static func world(game: Career, told: Dictionary) -> Dictionary:
 			told["grants told"] += 1
 		elif deed[1] in ["turned", "dismissed", "dead"] and held.get(deed[3], Career.NOBODY) == deed[2]:
 			held.erase(deed[3])
+	told.merge({"great raids": 0, "great tributes": 0, "asked": 0, "known dead": 0, "known at home": 0, "sailed": 0, "met": 0, "struck": 0,
+		"seasons roaming": 0, "seasons landed": 0, "met roaming": 0, "met landed": 0})
+	for kind in WHEREABOUTS:
+		told.merge({"asked " + kind: 0, "met " + kind: 0, "sailed " + kind: 0})
+	for band in game.deeds.size():
+		_pursued(game, band, told)
+	for season: int in game.hunts:
+		for hunt: Array in game.hunts[season]:
+			if hunt.size() < 4:
+				continue  # the game ended first
+			var kind := _whereabouts(game, hunt[0], hunt[1], season)
+			var sailed: bool = hunt[2][Career.WHAT] != "dead" and hunt[2][Career.PLACE] != Career.HOME
+			told.asked += 1
+			told["asked " + kind] += 1
+			told["known dead"] += int(hunt[2][Career.WHAT] == "dead")
+			told["known at home"] += int(hunt[2][Career.PLACE] == Career.HOME)
+			told.sailed += int(sailed)
+			told["sailed " + kind] += int(sailed)
+			told.met += int(hunt[3])
+			told["met " + kind] += int(hunt[3])
+			told["met landed" if kind == "on his land" else "met roaming"] += int(hunt[3])
 	told.guarded = Array(told.land).reduce(func(sum: int, one: int) -> int: return sum + one, 0)
 	return told
+
+
+## Where a band was as `season` began, seen from a planet: one of WHEREABOUTS.
+static func _whereabouts(game: Career, band: int, from: int, season: int) -> String:
+	var held := false
+	var last: Array
+	for line in game.deeds[band]:
+		if line[Career.SEASON] >= season:
+			break
+		held = line[Career.WHAT] == "land" or (held and line[Career.WHAT] not in ["turned", "dismissed"])
+		last = line
+	if last[Career.WHAT] == "dead" or last[Career.PLACE] == Career.HOME:
+		return "dead" if last[Career.WHAT] == "dead" else "at home"
+	if held:
+		return "on his land"
+	var steps := absi(last[Career.PLACE] - from)
+	return "there still" if steps == 0 else "next to it" if steps in [1, Career.PLANETS - 1] else "further off"
+
+
+## Adds how often a band was struck and did what brings expeditions, and the seasons it lived after the first of these, with land and without.
+static func _pursued(game: Career, band: int, told: Dictionary) -> void:
+	var held := false
+	var wanted := -1  # the season up to which its life since is counted
+	for line in game.deeds[band]:
+		var what: String = line[Career.WHAT]
+		if wanted >= 0:
+			told["seasons landed" if held else "seasons roaming"] += line[Career.SEASON] - wanted
+			wanted = line[Career.SEASON]
+		if what == "dead":
+			return
+		held = what == "land" or (held and what not in ["turned", "dismissed"])
+		told.struck += int(what == "struck")
+		if what in ["raid", "paid", "betrayal"] and NewsRules.response_worth(line[Career.AMOUNT], Career.SPONSOR_LY):
+			told["great tributes" if what == "paid" else "great raids"] += 1
+			wanted = line[Career.SEASON]
+	if wanted >= 0:
+		told["seasons landed" if held else "seasons roaming"] += game.season - wanted
 
 
 ## The first Career.LIFE seasons of a band, read from the history, all seasons counted from the one it set out in ("born"): when
@@ -384,6 +447,56 @@ func _waves(jobs: Dictionary) -> void:
 		print("  %-18s %3.0f%% in %2.0f%% of the seasons; %.2f and %.2f; %.2f and %.2f" % [kind, 100.0 * _sum(near) / maxf(grants, 1.0),
 			100.0 * seasons / games / Career.SEASONS, _sum(near) / seasons, (grants - _sum(near)) / (games * Career.SEASONS - seasons),
 			crowded[0] / games / (Career.SEASONS / 5), crowded[1] / games / (Career.SEASONS * 4 / 5)])
+
+
+## Runs of seasons in which nobody sets out.
+func _quiet(jobs: Dictionary) -> void:
+	print("\nQUIET SPELLS, seasons on end in which nobody sets out: the longest of a game (mean, median, the longest of all), the share of games with one")
+	print("above 20 and above 50, the share of all seasons spent in spells above 20, and the seasons in which nobody was alive")
+	for kind: String in jobs:
+		var longest := []
+		var within := 0
+		var empty := 0
+		var worlds := _all(jobs[kind], "worlds")
+		for world: Dictionary in worlds:
+			var spells := [0]
+			for many: int in world["set out"]:
+				if many > 0:
+					spells.append(0)
+				else:
+					spells[-1] += 1
+			longest.append(spells.max())
+			within += int(_sum(spells.filter(func(spell: int) -> bool: return spell > 20)))
+			empty += Array(world.bands).count(0)
+		var above := func(many: int) -> float: return 100.0 * longest.filter(func(spell: int) -> bool: return spell > many).size() / longest.size()
+		print("  %-18s mean %5.1f, median %3.0f, most %3d; above 20 %3.0f%%, above 50 %3.0f%%; in them %4.1f%% of seasons; nobody alive %4.1f%%" % [kind,
+			Old.mean(longest), _median(longest), longest.max(), above.call(20), above.call(50), 100.0 * within / worlds.size() / Career.SEASONS,
+			100.0 * empty / worlds.size() / Career.SEASONS])
+
+
+func _expeditions(jobs: Dictionary) -> void:
+	print("\nEXPEDITIONS, a game: great raids and tributes, which ask for one; those that came back in time to be told of; of these, not sent on as")
+	print("he was known to be dead or at home, sailed, met him, struck him, and came too late, as a part of those that sailed")
+	var names: Array[String] = ["great raids", "great tributes", "asked", "known dead", "known at home", "sailed", "met", "struck"]
+	print("  %-18s" % "" + "".join((names + ["too late"]).map(func(name: String) -> String: return "%15s" % name)))
+	for kind: String in jobs:
+		var worlds := _all(jobs[kind], "worlds")
+		var line := "  %-18s" % kind + "".join(names.map(func(name: String) -> String: return "%15.1f" % Old.mean(_of(worlds, name))))
+		print(line + "%14.0f%%" % (100.0 - 100.0 * _sum(_of(worlds, "met")) / maxf(_sum(_of(worlds, "sailed")), 1.0)))
+	print("  by where he was when it was back, seen from the planet that asked: share of all asked, and of these sailed and met")
+	print("  %-18s" % "" + "".join(WHEREABOUTS.map(func(name: String) -> String: return "%20s" % name)))
+	for kind: String in jobs:
+		var worlds := _all(jobs[kind], "worlds")
+		var asked := _sum(_of(worlds, "asked"))
+		print("  %-18s" % kind + "".join(WHEREABOUTS.map(func(name: String) -> String:
+			var here := _sum(_of(worlds, "asked " + name))
+			return "%20s" % ("%.0f%%: %.0f%%, %.0f%%" % [100.0 * here / asked, 100.0 * _sum(_of(worlds, "sailed " + name)) / maxf(here, 1.0),
+				100.0 * _sum(_of(worlds, "met " + name)) / maxf(here, 1.0)]))))
+	print("  bands that have ever brought one on themselves: how often one meets them in 100 seasons with land and in 100 without")
+	for kind: String in jobs:
+		var worlds := _all(jobs[kind], "worlds")
+		print("  %-18s" % kind + " and ".join(["landed", "roaming"].map(func(state: String) -> String:
+			return "%.1f" % (100.0 * _sum(_of(worlds, "met " + state)) / maxf(_sum(_of(worlds, "seasons " + state)), 1.0)))))
 
 
 func _col(rows: Array, column: int) -> Array:
@@ -681,6 +794,8 @@ static func sentence(deed: Array, telling: Dictionary) -> String:
 static func tell(game: Career, band: int, telling: Dictionary, say: Callable) -> void:
 	for deed in game.deeds[band]:
 		var what: String = deed[1]
+		if what == "gone":
+			continue
 		if what == "new":
 			say.call("  Season %d: sets out." % (deed[0] + 1))
 			continue

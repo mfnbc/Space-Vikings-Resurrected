@@ -27,10 +27,13 @@ const LEARNT := {
    then for crew. Nobody lends: without the fuel to go out and come back your
    band breaks up.",
 	"raid": "Half of what a raid takes is lost. Beaten, you lose a quarter of your crew.
-   An expedition kills half. Either may then wipe out your band, with a chance
-   of what it lacks of a full crew, and your life is over.",
+   An expedition that catches you kills half. Either may then wipe out your
+   band, with a chance of what it lacks of a full crew: your life is over.",
 	"heal": "A planet regrows 1/20 of what it lacks each season.",
-	"quiet": "Any raid or tribute over 18 brings an expedition. 18 or less does not.",
+	"quiet": "A planet that loses over 18, to a raid or in tribute, sends to its sponsor.
+   Two seasons later an expedition comes back to it, goes where that planet has
+   last heard of you, and looks there once. It does not go to your home, nor
+   sail if you are known to be there. For 18 or less nobody sends.",
 	"tribute": "A planet pays up to what it fears to lose, so first it must fear you.",
 	"share": "Land is a share of all it makes, for keeping others out. A raid that gets
    past you costs you a quarter of your crew, and may wipe you out as a lost raid
@@ -165,16 +168,17 @@ func _choice(question: String, letters: String, usual: String, counted: String =
 func _expedition(life: Life, now: int) -> void:
 	var deeds := life.game.history.filter(func(deed: Array) -> bool: return deed[2] == life.you)
 	if deeds.any(func(deed: Array) -> bool: return deed[0] == now and deed[1] == "struck"):
-		_say("  The expedition came and caught you: half the crew dead, the loot taken back.")
-	elif deeds.any(func(deed: Array) -> bool:
-		return deed[0] == now - Career.EXPEDITION_LAG and deed[1] in ["raid", "paid", "betrayal"] and Life.provokes(deed[4])):
-		_say("  The expedition came and did not find you.")
+		_say("  An expedition found you: half the crew dead, the loot taken back.")
+	elif life.game.hunts.get(now, []).any(func(hunt: Array) -> bool: return hunt[0] == life.you and hunt[3]):
+		_say("  An expedition found you, and you got away unhurt.")
 
 
 func _warn(deed: Array) -> void:
 	if Life.provokes(deed[4]):
-		_say("  Over %d: an expedition will look for you in season %d, and unless you are home then catches you %.0f times in 100." % [STEALTHY,
-			deed[0] + 1 + Career.EXPEDITION_LAG, 100.0 * GovernanceRules.WIN * GovernanceRules.order_fits_chance(Career.SPONSOR_LY)])
+		_say("  Over %d: %s sends for an expedition. It is back there as season %d begins, and goes where that planet has last heard of you." % [
+			STEALTHY, PLACES[deed[3]], deed[0] + 1 + Career.EXPEDITION_LAG])
+		_say("  If you are there, it catches you %.0f times in 100." % (
+			100.0 * GovernanceRules.WIN * GovernanceRules.order_fits_chance(Career.SPONSOR_LY)))
 
 
 ## His season while he roams.

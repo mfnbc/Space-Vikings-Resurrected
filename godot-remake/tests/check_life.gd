@@ -300,6 +300,7 @@ func _lives() -> void:
 		for line in first.said:
 			_is("no line is wider than %d: %s" % [Play.WIDE, line], line.length() <= Play.WIDE)
 		_money(first.led)
+		_told_of_expeditions(first)
 		for deed in first.led.game.history:
 			if deed[2] == first.led.you:
 				seen[deed[1]] = true
@@ -315,6 +316,18 @@ func _lives() -> void:
 	for part in 3:
 		print("  %-8s %4d seasons in %d lives, %.2f answers a season" % [PARTS[part], seasons[part], LIVES, float(tally[part]) / seasons[part]])
 	print("  most answers in one season: %d" % most)
+
+
+## He hears of the seasons in which expeditions met him, but for one he did not outlive, and of no other.
+func _told_of_expeditions(play: Scripted) -> void:
+	var game := play.led.game
+	var you := play.led.you
+	var met := 0
+	for season: int in game.hunts:
+		met += int(game.hunts[season].any(func(hunt: Array) -> bool: return hunt[0] == you and hunt.size() == 4 and hunt[3]))
+	if not game.alive(you) and game.deeds[you][-2][1] == "struck":
+		met -= 1
+	_near("expeditions told of", Array(play.said).filter(func(line: String) -> bool: return line.begins_with("  An expedition found")).size(), met)
 
 
 func _lead(from_seed: int) -> Scripted:

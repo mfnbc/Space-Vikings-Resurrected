@@ -32,7 +32,7 @@ const DESERT := 0.05
 const LOSS := 0.25
 const STRUCK := 0.5
 const GUARD := 0.5  ## a planet's own
-const EXPEDITION_LAG := 2  ## seasons from a great raid or payment to the expedition; it must then find the band, and win
+const EXPEDITION_LAG := 2  ## seasons a planet's ship to its sponsor takes to come back with an expedition
 const BETRAYAL := 0.5  ## the share of the output a protector takes when he turns
 const LEARN := 0.5  ## how far a loss moves a danger
 const RISE := 0.1  ## how far a word kept lifts a word; a word broken is worth nothing at once
@@ -40,7 +40,7 @@ const FADE := 0.97  ## what is left of a danger a season later
 ## A line of a ledger. SPENT is the cost of the refit after "home", and what was lost with a band after "dead", whose AMOUNT is what
 ## it had put by, which its kin keep: neither comes back into the game. MAKES and GUARD_NAME are the planet's output and the
 ## name of its protector after the deed, LINE its number in the ledger. A protector is "overrun" when a raid gets past
-## him, and the amount of "hired" is what he paid for new crew.
+## him, and the amount of "hired" is what he paid for new crew. A band is "gone" when it leaves home.
 enum { SEASON, WHAT, WHO, PLACE, AMOUNT, SPENT, MAKES, GUARD_NAME, LINE }
 
 var dice := RandomNumberGenerator.new()
@@ -64,7 +64,9 @@ var books: Array[PackedInt32Array] = []
 ## The same lines by band, and all as they were written. The second is for tests and tellers, nobody in the game reads it.
 var deeds: Array[Array] = []
 var history: Array[Array] = []
-var hunts: Array[Array] = []  ## expeditions under way: [season due, band]
+## Expeditions by the season they come back to the planet that asked: [band, planet], and once they have come the line they
+## went by and whether they met him. Those that have come are kept for tests and tellers.
+var hunts := {}
 ## By planet: output, what its governor kept, his protector and that man's share of the output.
 var output := _row(PLANETS, 1.0)
 var kept := _row(PLANETS, 0.0)
@@ -147,12 +149,21 @@ func _since(old: PackedInt32Array, at: int) -> Array:
 	return lines
 
 
+## The newest line known at a place about a band that has a line there or is in its minds.
+func _last_seen(at: int, who: int) -> Array:
+	var i := deeds[who].size() - 1
+	while deeds[who][i][LINE] >= books[at][deeds[who][i][PLACE]]:
+		i -= 1
+	return deeds[who][i]
+
+
 ## What a place makes of all who are named in its book and of whom it does not say that they are dead.
 func minds(at: int) -> Dictionary:
 	if _read[at] != books[at]:
 		var named := {}
 		for line: Array in _since(_read[at], at):
-			named[line[WHO]] = true
+			if line[WHAT] != "gone":  # says nothing of danger or word, and an earlier line has named him
+				named[line[WHO]] = true
 		_read[at] = books[at].duplicate()
 		for who: int in named:
 			_judge(at, who)
@@ -220,30 +231,48 @@ static func _gain(line: Array) -> float:
 
 
 ## How many set out by what home has heard since the last did: as many as the gains it tells of would fit out, a fraction being
-## a chance. If home knows of nobody abroad one goes all the same.
+## a chance. If home knows of nobody abroad one goes all the same: nobody whom its book does not say is dead, at home, or the
+## protector of a planet.
 func _followers() -> int:
 	var gains := 0.0
 	for line: Array in _since(_heard, HOME):
 		gains += _gain(line)
 	_heard = books[HOME].duplicate()
 	var many := int(gains / OUTFIT + dice.randf())
-	return maxi(many, int(minds(HOME).keys().all(func(who: int) -> bool: return place[who] == HOME)))
+	return maxi(many, int(not minds(HOME).keys().any(_abroad)))
+
+
+func _abroad(who: int) -> bool:
+	var line := _last_seen(HOME, who)
+	return line[WHAT] == "gone" or (line[PLACE] != HOME and newest(HOME, line[PLACE])[GUARD_NAME] != who)
 
 
 func begin() -> void:
 	_visits()
-	var strike := GovernanceRules.WIN * GovernanceRules.order_fits_chance(SPONSOR_LY)
 	for planet in PLANETS:
 		output[planet] += BandRules.RECOVERY * (1.0 - output[planet])
-	for hunt in hunts:
-		var band: int = hunt[1]
-		if hunt[0] == season and alive(band) and place[band] != HOME and dice.randf() < strike:
-			write("struck", band, place[band], loot[band])
-			loot[band] = 0.0
-			_lose(band, STRUCK)
-	hunts = hunts.filter(func(hunt: Array) -> bool: return hunt[0] > season)
+	for hunt: Array in hunts.get(season, []):
+		_hunt(hunt)
 	for i in mini(_followers(), MOST - out.size()):
 		set_out()
+
+
+## An expedition is back at the planet that asked for it. If the planet's book says he is dead or at home, that is all. Else it goes where
+## the newest line has him, a ship like any other, and strikes if he is there. It looks once: a band does one season's deeds in one
+## place, so no line can be newer than one of last season, and an older one is of the planet itself.
+func _hunt(hunt: Array) -> void:
+	var band: int = hunt[0]
+	var line := _last_seen(hunt[1], band)
+	var to: int = line[PLACE]
+	hunt.append_array([line, false])
+	if line[WHAT] == "dead" or to == HOME:
+		return
+	_bring(books[hunt[1]], to)
+	hunt[3] = alive(band) and place[band] == to
+	if hunt[3] and dice.randf() < GovernanceRules.WIN * GovernanceRules.order_fits_chance(SPONSOR_LY):
+		write("struck", band, to, loot[band])
+		loot[band] = 0.0
+		_lose(band, STRUCK)
 
 
 func alive(band: int) -> bool:
@@ -301,6 +330,8 @@ func go_home(band: int) -> void:
 
 func travel(band: int, planet: int) -> void:
 	fuel[band] -= HOME_LY if place[band] == HOME else BandRules.HOP_LY
+	if place[band] == HOME:
+		write("gone", band, HOME)
 	_bring(books[place[band]], planet)
 	place[band] = planet
 
@@ -326,12 +357,13 @@ func _plunder(band: int, planet: int, part: float, what: String) -> void:
 	output[planet] -= loss
 	loot[band] += BandRules.LOOT_KEPT * loss
 	write(what, band, planet, loss)
-	_provoke(band, loss)
+	_provoke(band, planet, loss)
 
 
-func _provoke(band: int, amount: float) -> void:
+## The planet sends to its sponsor for an expedition, if what it lost is worth one.
+func _provoke(band: int, planet: int, amount: float) -> void:
 	if NewsRules.response_worth(amount, SPONSOR_LY):
-		hunts.append([season + EXPEDITION_LAG, band])
+		hunts.get_or_add(season + EXPEDITION_LAG, []).append([band, planet])
 
 
 ## The governor pays the band to go away.
@@ -339,7 +371,7 @@ func pay(band: int, planet: int, amount: float) -> void:
 	kept[planet] -= amount
 	loot[band] += amount
 	write("paid", band, planet, amount)
-	_provoke(band, amount)
+	_provoke(band, planet, amount)
 
 
 func settle(band: int, planet: int, part: float) -> void:

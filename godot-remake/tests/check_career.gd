@@ -22,6 +22,8 @@ class Traced:
 	var astray := 0
 	var unknown := 0  # visitors of whom the planet did not know all once they had come
 	var unasked := 0  # seasons in which others set out than those whom news come since the last sent, or the one if nobody is abroad
+	var sailed := 0
+	var blind := 0  # expeditions that went by a line older than last season's of another planet: they should have looked on
 	var before: PackedInt32Array
 
 	func _init(from_seed: int) -> void:
@@ -35,6 +37,8 @@ class Traced:
 	func write(what: String, who: int, at: int, amount: float = 0.0, spent: float = 0.0, date: int = season) -> void:
 		super(what, who, at, amount, spent, date)
 		due_books[at][at] += 1
+		if what == "gone":
+			sent.assign([books[at].duplicate()])  # he knows that he leaves
 
 	func _bring(book: PackedInt32Array, to: int) -> void:
 		ships += 1
@@ -59,16 +63,22 @@ class Traced:
 				var line: Array = ledgers[at][i]
 				gains += line[4] if line[1] == "home" else 20.0 * line[4] * line[6] if line[1] == "land" else 0.0
 		before = due_books[HOME].duplicate()
-		var gone := {}
-		for at in PLANETS + 1:
-			for line: Array in ledgers[at].slice(0, before[at]):
-				if line[1] == "dead":
-					gone[line[2]] = true
-		var abroad := range(force.size()).any(func(band: int) -> bool: return not gone.has(band) and place[band] != HOME)
+		var roams := {}
+		for line in history:
+			if line[LINE] < before[line[3]] and line[1] != "struck":
+				roams[line[2]] = line[1] in ["gone", "raid", "beaten", "paid", "refused", "turned", "betrayal", "dismissed"]
+		var abroad := roams.values().has(true)
 		var many := super()
 		var fair := gains / 0.424
 		unasked += int(many < floori(fair) or many > floori(fair) + 1 or many < int(not abroad)) if abroad or fair >= 1.0 else int(many != 1)
 		return many
+
+	func _hunt(hunt: Array) -> void:
+		var was := ships
+		sent.assign([books[hunt[1]].duplicate()])
+		super(hunt)
+		sailed += ships - was
+		blind += int(hunt[2][SEASON] < season - 1 and hunt[2][PLACE] != hunt[1])
 
 	func go_home(band: int) -> void:
 		sent.assign([books[place[band]].duplicate()])
@@ -87,6 +97,8 @@ func _ready() -> void:
 	_strangers()
 	_opinions()
 	_expeditions()
+	_hunts()
+	_abroad()
 	_home()
 	_deaths()
 	_protectors()
@@ -191,7 +203,7 @@ func _setting_out() -> void:
 		many = _sent(game)
 		five += int(many == 5)
 		_is("land", many in [4, 5])
-		_is("once as well", _sent(game) == 0)
+		_is("once as well, and then one, as nobody is known to roam", _sent(game) == 1)
 	_near("a fraction is a chance", three / 1000.0, 0.5, 0.05)
 	_near("a small one", one / 1000.0, 0.1, 0.03)
 	_near("and of land", five / 1000.0, 2.0 / 0.424 - 4.0, 0.05)
@@ -381,6 +393,7 @@ func _expeditions() -> void:
 		game.force[0] = 1.0
 		if i % 3 == 0:
 			game.go_home(0)
+			game._bring(game.books[Career.HOME], 0)
 		for season in 3:
 			game.begin()
 			game.season += 1
@@ -394,6 +407,160 @@ func _expeditions() -> void:
 				ended += 1
 	_near("caught as often as the chance says", caught / 2000.0, 0.6 * exp(-0.606), 0.04)
 	_near("and half of them die", float(ended) / caught, 0.5, 0.06)
+
+
+## An expedition that cannot fail to win asked for by planet 0 in season 0, after a raid of 0.5 there, comes back in season 2. Meanwhile nothing
+## is made, so no ordinary ship goes, and band 0 does one thing more in season 1. Who tells planet 0 of it is band 3.
+func _hunts() -> void:
+	var told := {"found": 0, "struck": 0}
+	for i in 300:
+		# he stays: planet 0 knows no better, and he is there
+		var game := _raided(i)
+		_come(game)
+		_is("found where he raided", game.hunts[2][0][3] and game.hunts[2][0][2][1] == "raid")
+		told.found += 1
+		told.struck += int(game.history[-1][1] in ["struck", "dead"])
+		# he has moved on to planet 3, and planet 0 has not heard: it looks there and calls nowhere else
+		game = _raided(i)
+		game.travel(0, 3)
+		game.write("refused", 0, 3)
+		var books := _books(game)
+		_come(game)
+		_is("too late", not game.hunts[2][0][3] and game.hunts[2][0][2][3] == 0 and _unhurt(game))
+		_is("and nobody has learnt a thing", books == _books(game))
+		# the same, but planet 0 has heard: it goes to planet 3, which learns all that planet 0 knew, and planet 0 nothing
+		game = _raided(i)
+		game.travel(0, 3)
+		game.write("refused", 0, 3)
+		_tell(game, 3)
+		game.write("raid", 2, 0, 0.1)
+		books = _books(game)
+		_come(game)
+		_is("news came before it", game.hunts[2][0][3] and game.hunts[2][0][2].slice(0, 4) == [1, "refused", 0, 3])
+		_is("the planet he is on learns what the other knew", books[3][0] < books[0][0] and game.books[3][0] == books[0][0])
+		_is("the one that asked learns nothing", game.books[0] == books[0])
+		_is("nor any other", [1, 2, 4, 5, Career.HOME].all(func(at: int) -> bool: return game.books[at] == books[at]))
+		# it has heard of planet 3, and he went on to 4 in the same breath: the ship calls at 3 and goes home
+		game = _raided(i)
+		game.travel(0, 3)
+		game.write("refused", 0, 3)
+		_tell(game, 3)
+		game.travel(0, 4)
+		game.write("refused", 0, 4)
+		game._bring(game.books[4], 3)
+		_come(game)
+		_is("it looks once, though planet 3 knows more", not game.hunts[2][0][3] and game.hunts[2][0][2][3] == 3 and _unhurt(game))
+		# he has got land on planet 3, which is known or not; a line of his that is older than the land does not mislead
+		for known: bool in [false, true]:
+			game = _raided(i)
+			game.travel(0, 3)
+			game.settle(0, 3, 0.1)
+			if known:
+				_tell(game, 3)
+			_come(game)
+			_is("a landholder is found if his land is known", game.hunts[2][0][3] == known and (known or _unhurt(game)))
+		# he is dead on planet 3, which is known or not
+		for known: bool in [false, true]:
+			game = _raided(i)
+			game.travel(0, 3)
+			game._die(0)
+			if known:
+				_tell(game, 3)
+			books = _books(game)
+			var deeds := game.history.size()
+			_come(game)
+			_is("nobody sails after a dead man or finds him", not game.hunts[2][0][3] and game.history.size() == deeds and books == _books(game))
+			_is("and by the book", (game.hunts[2][0][2][1] == "dead") == known)
+		# he is at home, or has been and left for planet 0 again: known to be at home, he is let be; not known, he is not found
+		for known: bool in [false, true]:
+			game = _raided(i)
+			game.go_home(0)
+			if known:
+				game._bring(game.books[Career.HOME], 0)
+			books = _books(game)
+			_come(game)
+			_is("nobody looks for him at home", not game.hunts[2][0][3] and books == _books(game) and _unhurt(game))
+			_is("nor sails if it is known", (game.hunts[2][0][2][1] == "home") == known)
+	_near("struck as often as ever", float(told.struck) / told.found, 0.6 * exp(-0.606), 0.08)
+
+
+## Band 0 has raided planet 0 for half of what it made in season 0, and has a full crew and a full purse. It is season 1.
+func _raided(from_seed: int) -> Career:
+	var game := Career.new(from_seed, 4)
+	game.force[0] = SURE
+	game.travel(0, 0)
+	game.raid(0, 0, 0.5)
+	game.force[0] = 1.0
+	game.output.fill(0.0)
+	game.season = 1
+	return game
+
+
+## Band 3 comes by way of `from` to planet 0.
+func _tell(game: Career, from: int) -> void:
+	game.travel(3, from)
+	game.travel(3, 0)
+
+
+func _come(game: Career) -> void:
+	game.season = 2
+	for planet in Career.PLANETS:
+		game.output[planet] = 0.0
+	game.begin()
+	# those who set out in it write no line anywhere but at home
+	while game.history[-1][1] == "new":
+		_untell(game)
+
+
+func _untell(game: Career) -> void:
+	game.history.pop_back()
+	game.ledgers[Career.HOME].pop_back()
+	game.books[Career.HOME][Career.HOME] -= 1
+
+
+func _unhurt(game: Career) -> bool:
+	return game.alive(0) and game.force[0] == 1.0 and game.history.all(func(line: Array) -> bool: return line[1] != "struck")
+
+
+func _books(game: Career) -> Array:
+	return game.books.map(func(book: PackedInt32Array) -> PackedInt32Array: return book.duplicate())
+
+
+## Band 0 is the only one there is. Who goes is abroad for home, until its book says that he is dead, back, or holds land; what is so and
+## has not been told changes nothing. "gone" is home's own line.
+func _abroad() -> void:
+	var game := Career.new(1, 1)
+	_is("at home", _sent(game) == 1)
+	game = Career.new(1, 1)
+	game.travel(0, 3)
+	_is("home has seen him go", game._last_seen(Career.HOME, 0).slice(0, 4) == [0, "gone", 0, Career.HOME] and _sent(game) == 0)
+	_is("and his ship knows it", game._last_seen(3, 0)[1] == "gone")
+	game.settle(0, 3, 0.0)
+	_is("land nobody has told of", _sent(game) == 0)
+	game._bring(game.books[3], Career.HOME)
+	_is("a protector is not abroad", _sent(game) == 1)
+	game._die(1)
+	game.write("defended", 0, 3)
+	game._bring(game.books[3], Career.HOME)
+	_is("whatever he does there", _sent(game) == 1)
+	game._die(2)
+	game.dismiss(3)
+	_is("nor when he is sent away and home has not heard", _sent(game) == 1)
+	game._die(3)
+	game._bring(game.books[3], Career.HOME)
+	_is("then he is again", _sent(game) == 0)
+	game.go_home(0)
+	_is("until he is back", _sent(game) == 1)
+	# two at once
+	game = Career.new(1, 2)
+	game.travel(0, 3)
+	game.travel(1, 4)
+	game.settle(0, 3, 0.0)
+	game.settle(1, 4, 0.0)
+	game._bring(game.books[3], Career.HOME)
+	_is("one is known to have land and one is not", _sent(game) == 0)
+	game._bring(game.books[4], Career.HOME)
+	_is("both are", _sent(game) == 1)
 
 
 ## Home from abroad with half a crew and 30 light-years of fuel: 0.15 for crew and 47 * 0.002 for fuel. With 0.1 the tank is
@@ -509,7 +676,7 @@ func _protectors() -> void:
 	game.force[0] = SURE
 	game.travel(0, 3)
 	game.raid(0, 3, 0.2)
-	_is("without a protector nobody is overrun", game.history.size() == 5)
+	_is("without a protector nobody is overrun", game.history.size() == 6)
 	game.travel(2, 4)
 	game.force[2] = 0.5
 	game.hoard[2] = 1.0
@@ -589,6 +756,7 @@ func _choices() -> void:
 func _histories() -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
+	var sailed := 0
 	for i in SEEDS:
 		var pool := range(1 + i % 4).map(func(_b: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice))
 		var bands := []
@@ -627,8 +795,12 @@ func _histories() -> void:
 				_is("an opinion is what the lines say", absf(held[0] - by_hand[0]) < 1e-9 and absf(held[1] - by_hand[1]) < 1e-9)
 		_is("every number came with a ship", game.books == game.due_books and game.ships > 0 and game.astray == 0)
 		_is("a visitor's own deeds come with him", game.unknown == 0)
+		_is("no expedition had a trail to follow", game.blind == 0)
+		sailed += game.sailed
 		_is("whoever set out had heard of a gain, or nobody was abroad", game.unasked == 0)
-		_is("the same seed plays the same", game.history == again.history and game.kept == again.kept and game.hoard == again.hoard)
+		_is("the same seed plays the same", game.history == again.history and game.kept == again.kept and game.hoard == again.hoard
+			and game.books == again.books and game.hunts == again.hunts)
+	_is("expeditions have sailed", sailed > SEEDS)
 
 
 func _sum(values: PackedFloat64Array) -> float:
