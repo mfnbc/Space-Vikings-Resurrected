@@ -298,7 +298,10 @@ func _country() -> void:
 	var all := game.known(0)
 	_is("as many as he has looked at", all.size() == TRIES)
 	_near("few are good", all.filter(func(site: Array) -> bool: return site[1] > 0.5).size() / float(TRIES), 0.2, 0.025)
-	_near("half are held", all.filter(func(site: Array) -> bool: return site[2] == Land.FOLK).size() / float(TRIES), 0.5, 0.03)
+	var feeding := all.filter(func(site: Array) -> bool: return site[1] >= 1.0 / 600.0)
+	_near("half of those that feed anybody are held", feeding.filter(func(site: Array) -> bool: return site[2] == Land.FOLK).size() / float(feeding.size()),
+		0.5, 0.03)
+	_is("the others are empty", all.all(func(site: Array) -> bool: return site[2] == Land.EMPTY or site[1] >= 1.0 / 600.0))
 	var best := Land.pick(all, false)
 	_is("those have all their people, the others none", all.all(func(site: Array) -> bool: return site[5] == float(site[2] == Land.FOLK)))
 	_is("the best that somebody holds", best[2] == Land.FOLK and all.all(func(site: Array) -> bool: return site[1] <= best[1] or site[2] == Land.EMPTY))
@@ -409,6 +412,16 @@ func _holdings() -> void:
 	_near("and takes his crew", Land.yields(empty), 0.35 - 0.1)
 	game._die(0)
 	_is("where there was only his crew nobody is left", other[2] == Land.EMPTY and other[5] == 0.0 and game.land[0] == Career.NOBODY)
+	# sixty on land for 300: 0.7 are born in the first season, 1.5 in two
+	for seasons: int in [1, 2]:
+		var brief := Career.new(1, 1)
+		brief._travel(0, 7)
+		var site := _site(brief, 0.5, Land.EMPTY)
+		brief.settle(0, site, "settled")
+		for i in seasons:
+			brief.end()
+		brief.leave(0)
+		_is("less than one is nobody", (site[2] == Land.EMPTY) == (seasons == 1) and (site[5] == 0.0) == (seasons == 1))
 	game.leave(1)
 	_is("who leaves has none", game.land[1] == Career.NOBODY and game.history[-1][1] == "left")
 	_is("and the others stay", game.places[2][2] == Land.FOLK)

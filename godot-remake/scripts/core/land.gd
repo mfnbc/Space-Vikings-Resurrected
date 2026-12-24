@@ -8,11 +8,17 @@ extends RefCounted
 enum { PLANET, LIVING, HOLDER, NUMBER, AROUND, PEOPLE }
 const FOLK := -1
 const EMPTY := -2
+const FEEDS := 600.0  ## the people the best land feeds: a large village, which is a guess
 
 
 ## What a place brings in a season as it is now.
 static func yields(site: Array) -> float:
 	return site[LIVING] * site[PEOPLE]
+
+
+## Whether anybody can be said to live there: less than one person is nobody.
+static func peopled(site: Array) -> bool:
+	return yields(site) * FEEDS >= 1.0
 
 
 ## So many people, a crew being `company` of career.gd, as a part of those a place can feed.

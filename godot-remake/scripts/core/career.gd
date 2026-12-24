@@ -47,10 +47,10 @@ const WEAR := 0.125
 const MEND := 0.35
 const SCAR := 0.1
 ## The people of a crew as a part of those the best land can feed: a ship's company of sixty, as the Viking Ship Museum's longship has,
-## beside a large village of six hundred, which is a guess. What it costs to bring as many more, with what they need until the first
+## beside the village of Land.FEEDS. What it costs to bring as many more, with what they need until the first
 ## harvest, is what it costs to send a crew out. How fast people grow in number where there is room, a season: settlers in North America
 ## about 3 % a year, immigration left out, as they doubled in some 25 years (Popular Science Monthly 48, 1895, after Franklin).
-const CREW := 0.1
+const CREW := 60.0 / Land.FEEDS
 const PEOPLE_PRICE := OUTFIT / CREW
 const GROWTH := 0.015
 ## A line of a ledger. SPENT is the cost of the refit after "home", and what was lost with a band after "dead", whose AMOUNT is what
@@ -127,7 +127,15 @@ static func _row(count: int, value: float) -> PackedFloat64Array:
 func _draw(planet: int) -> Array:
 	var living := pow(dice.randf(), log(0.5) / log(1.0 - GOOD))
 	var held := dice.randf() < HELD
-	return [planet, living, Land.FOLK if held else Land.EMPTY, NOBODY, [], float(held)]
+	return _inhabit([planet, living, Land.FOLK, NOBODY, [], float(held)])
+
+
+## Folk hold a place if at least one of them is there; else it is empty.
+func _inhabit(site: Array) -> Array:
+	if not Land.peopled(site):
+		site[Land.PEOPLE] = 0.0
+		site[Land.HOLDER] = Land.EMPTY
+	return site
 
 
 func _country(planet: int) -> Array:
@@ -284,13 +292,14 @@ func _die(band: int) -> void:
 	out.remove_at(out.find(band))
 
 
-## He leaves his land with his crew. Whoever else he brought there stays and holds it.
+## He leaves his land with his crew. Whoever else he brought there, or was born there, stays and holds it.
 func _quit(band: int) -> void:
 	if land[band] == NOBODY:
 		return
 	var site := places[land[band]]
 	site[Land.PEOPLE] = maxf(site[Land.PEOPLE] - Land.manned(company * force[band], site[Land.LIVING]), 0.0)
-	site[Land.HOLDER] = Land.FOLK if site[Land.PEOPLE] > 0.0 else Land.EMPTY
+	site[Land.HOLDER] = Land.FOLK
+	_inhabit(site)
 	land[band] = NOBODY
 
 
