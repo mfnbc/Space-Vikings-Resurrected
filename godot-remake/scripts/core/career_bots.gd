@@ -131,17 +131,21 @@ static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int
 
 
 ## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
-## away: of all named in the planet's book that it does not say are dead. He takes it that a band comes by once in as many
-## seasons as there are planets, that harm heals by RECOVERY, and that the bands he cannot see have full crews.
-static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float) -> bool:
+## away: of all named in the planet's book that it does not say are dead. He takes it that raiders call as often as his own ledger
+## says they have, any he fears as likely as another, that harm heals by RECOVERY, and that the bands he cannot see have full
+## crews. `beside` is how the harm he looks at compares to the whole planet's.
+static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float, beside: float = 1.0) -> bool:
 	if part > style[GIVE] * LAND:
 		return false
 	var crew := game.force[band]
 	var known := game.opinion(planet, band)
 	var harm := known[0] * Career.chance(crew, 0.0)
+	var feared := int(known[0] > 0.0)
 	var spared := Career.chance(1.0, 0.0) - Career.chance(1.0, crew)
 	for who: int in game.minds(planet):
 		if who != band:
-			harm += game.opinion(planet, who)[0] * spared
+			var danger := game.opinion(planet, who)[0]
+			harm += danger * spared
+			feared += int(danger > 0.0)
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
-	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting / Career.planets > part
+	return pow(known[1], 2.0 * style[TRUST]) * harm * beside * lasting * game.calls[planet] / (maxi(feared, 1) * maxi(game.season, 1)) > part

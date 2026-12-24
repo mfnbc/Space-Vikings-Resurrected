@@ -495,8 +495,8 @@ func _strangers() -> void:
 	_is("is no dead man", game.opinion(2, 4) == PackedFloat64Array([0.0, 0.5]))
 	_near("who is feared still", game.opinion(2, 1)[0], 0.2 * pow(0.97, 3))
 	var fearful: PackedFloat64Array = [1.0, 0.0, 0.0, 1.0]
-	_is("so the stranger may guard against him", Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 12.0 - 1e-6))
-	_is("and for no more", not Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 12.0 + 1e-6))
+	_is("so the stranger may guard against him", Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 - 1e-6))
+	_is("and for no more", not Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 + 1e-6))
 	game.go_home(4)
 	game.travel(2, 7)
 	game.travel(2, 2)
@@ -902,16 +902,16 @@ func _deals() -> void:
 	_is("he has no land", game.land[0] == Career.NOBODY and game.holder[1] == Career.NOBODY)
 
 
-## One season ahead harm counts once. Danger 0.15 from him and from one other, both with full crews: his raids cost 0.15 * 2/3,
-## the other's fall from 2/3 to 2/5 of 0.15. In all 0.14, a twelfth of it each season.
+## One season ahead harm counts once. Danger 0.15 from him and one other, both with full crews: his raids cost 0.15 * 2/3, the
+## other's fall from 2/3 to 2/5 of 0.15. In all 0.14. Three calls in 10 seasons and two he fears: 0.15 of each a season.
 func _choices() -> void:
 	var game := Career.new(1, 4)
-	game.write("raid", 0, 0, 0.3)
-	game.write("raid", 1, 0, 0.3)
-	for case: Array in [[0.0, 0.0, 0.14 / 12.0], [1.0, 0.0, 0.14 / 48.0], [0.0, 1.0, 0.14 / 12.0 * (1.0 - pow(0.95, 20.0)) / 0.05]]:
-		var governor: PackedFloat64Array = [0.0, case[0], case[1], 1.0]
-		_is("worth %.4f" % case[2], Bots.grants(governor, game, 0, 0, case[2] - 1e-6))
-		_is("not more than %.4f" % case[2], not Bots.grants(governor, game, 0, 0, case[2] + 1e-6))
+	game.season = 10
+	for line: Array in [["raid", 0], ["raid", 1], ["refused", 1], ["beaten", 1]]:
+		game.write(line[0], line[1], 0, 0.3)
+	for case: Array in [[0.0, 0.0, 0.14 * 0.15], [1.0, 0.0, 0.14 * 0.15 / 4.0], [0.0, 1.0, 0.14 * 0.15 * (1.0 - pow(0.95, 20.0)) / 0.05]]:
+		_is("worth %.4f" % case[2], Bots.grants([0.0, case[0], case[1], 1.0], game, 0, 0, case[2] - 1e-6))
+		_is("not more than %.4f" % case[2], not Bots.grants([0.0, case[0], case[1], 1.0], game, 0, 0, case[2] + 1e-6))
 	_is("not above his limit", not Bots.grants([0.0, 0.0, 1.0, 0.2], game, 0, 0, 0.11))
 	_is("pays what he fears to lose", Bots.pays([0.5, 0.0, 0.0, 0.0], game, 0, 0, 0.0999))
 	_is("and no more", not Bots.pays([0.5, 0.0, 0.0, 0.0], game, 0, 0, 0.1001))

@@ -118,6 +118,7 @@ func _chart_is_blind(play: Play, life: Life) -> void:
 		if planet != game.place[life.you]:
 			game.ledgers[planet].pop_back()
 			game.books[planet][planet] -= 1
+			game.calls[planet] -= 1
 			game.deeds[other].pop_back()
 			game.history.pop_back()
 

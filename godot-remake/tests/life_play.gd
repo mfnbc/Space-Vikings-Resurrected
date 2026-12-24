@@ -45,6 +45,9 @@ const LEARNT := {
    shrink. The governor sends you away once you are not worth your share.
    To turn on the planet next season, sack it and raid again, type turn at any
    question.",
+	"districts": "Each at court holds a district. Raiders land at the first and go on to
+   the next for what it does not have. The governor judges a guard by what the
+   ruler's own district has lost.",
 	"rule": "Raiders now deal with you. Tribute you pay comes off what you split.",
 	"post": "One band guards a planet. If he gets the post, your land share ends.",
 }
@@ -331,7 +334,20 @@ func at_court(life: Life, pot: float, since: int) -> void:
 	var guard := game.holder[life.planet]
 	_say("  %s made %.0f%s. The court has %.0f to split." % [_places[life.planet], 100.0 * game.output[life.planet], "" if guard == Career.NOBODY
 		else ", and %.0f went to %s for guarding it" % [100.0 * game.share[life.planet] * game.output[life.planet], called(guard)], 100.0 * pot])
+	_say(land(life))
+	_explain("districts")
 	_explain("court")
+
+
+## His planet by district, the first the most open to raiders: who holds it, what it makes, what it has ever lost and to whom last.
+func land(life: Life) -> String:
+	var districts := life.districts(life.game.season - 1)
+	var lines := PackedStringArray(["  district of  makes  lost in all  last raid"])
+	for of in Court.SEATS:
+		var raid := districts.last[of]
+		lines.append("  %-11s %6.0f %12.0f  %s" % [_name(of), 100.0 * districts.makes[of], 100.0 * districts.lost[of],
+			"none" if raid.is_empty() else "%s took %.0f in season %d" % [called(raid[1]), 100.0 * raid[2], raid[0] + 1]])
+	return "\n".join(lines)
 
 
 func leaves() -> bool:

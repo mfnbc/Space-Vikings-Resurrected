@@ -13,6 +13,8 @@ extends RefCounted
 ##   Land: his share comes off the top as before, whoever rules, for as long as he holds the post of protector.
 ##   Rule: the ruler answers raiders, else the governor's habits do. He may give the post, and the share, to a rival. A post left
 ##     empty his crew fills unpaid.
+##   Districts: while he lives there the planet is open (districts.gd), the district of each seat being what its holder looks to. Whether a
+##     band is worth the post the governor's habits say as ever, but by the harm done to the ruler's own district.
 ##   Out: a protector the governor sends away, or who turns on the planet, loses his seat with his land.
 ## A `player` is any object with turn(life), at_court(life, pot, since), leaves(), pays_off(life, band, ask),
 ## gives_land(life, band, part), and what small_court_bots.gd asks of a person. Held by tests/check_life.gd.
@@ -21,6 +23,7 @@ const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
 const Court = preload("res://scripts/core/small_court.gd")
 const CourtBots = preload("res://scripts/core/small_court_bots.gd")
+const Districts = preload("res://scripts/core/districts.gd")
 const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 const LAND := 0.5  ## how much the court's revenue depends on an even split
@@ -116,10 +119,20 @@ func grants(_game: Career, at: int, band: int, part: float) -> bool:
 			game.holder[at] = Career.NOBODY
 			game.land[you] = Career.NOBODY
 		return true
-	var granted := guard in [band, Career.NOBODY] and Bots.grants(governors[at], game, at, band, part)
+	var granted := guard in [band, Career.NOBODY] and Bots.grants(governors[at], game, at, band, part, _harm())
 	if band == you and not granted:
 		_rise()
 	return granted
+
+
+## His planet by district in season `now`, which has begun.
+func districts(now: int) -> Districts:
+	return Districts.new(game.ledgers[planet], now)
+
+
+## The harm done to the ruler's district beside the mean one's. Without him the planet is one.
+func _harm() -> float:
+	return districts(game.season).harm(court.ruler) if court != null and game.alive(you) else 1.0
 
 
 func pays(_game: Career, at: int, band: int, ask: float) -> bool:

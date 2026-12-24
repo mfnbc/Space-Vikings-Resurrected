@@ -42,6 +42,9 @@ const FADE := 0.97  ## what is left of a danger a season later
 ## him, and the amount of "hired" is what he paid for new crew. A band is "gone" when it leaves home.
 enum { SEASON, WHAT, WHO, PLACE, AMOUNT, SPENT, MAKES, GUARD_NAME, LINE }
 
+## A raider's visit is one of these lines, or two if he is paid and raids as well. Whom a planet refuses raids it or does no harm.
+const CALLS: Array[String] = ["raid", "beaten", "paid"]
+
 static var voyages := Voyages.new()
 static var planets := voyages.names.size() - 1  # how many; a planet's number is its place in voyages.gd
 
@@ -63,6 +66,7 @@ var lost: PackedFloat64Array
 ## of each ledger it knows.
 var ledgers: Array[Array] = []
 var books: Array[PackedInt32Array] = []
+var calls := PackedInt32Array(Array(_row(planets + 1, 0.0)))  ## by place, how many lines of its ledger are CALLS
 ## The same lines by band, and all as they were written. The second is for tests and tellers, nobody in the game reads it.
 var deeds: Array[Array] = []
 var history: Array[Array] = []
@@ -119,6 +123,7 @@ func write(what: String, who: int, at: int, amount: float = 0.0, spent: float = 
 	var line := [date, what, who, at, amount, spent, output[at] if at != HOME else 1.0, guard, ledgers[at].size()]
 	ledgers[at].append(line)
 	books[at][at] += 1
+	calls[at] += int(what in CALLS)
 	deeds[who].append(line)
 	history.append(line)
 
