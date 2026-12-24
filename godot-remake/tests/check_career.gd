@@ -291,8 +291,8 @@ func _raids() -> void:
 	game.travel(0, 2)
 	_near("fuel from home", game.fuel[0], 38.758, 0.001)
 	_is("he takes it", game.raid(0, 2, 0.3))
-	_near("what is left", game.output[2], 0.7)
-	_near("half is carried off", game.loot[0], 0.15)
+	_near("no more than a district has", game.output[2], 0.75)
+	_near("half is carried off", game.loot[0], 0.125)
 	game.travel(0, 7)
 	_near("fuel to the next, on a tank filled again", game.fuel[0], 57.150, 0.001)
 	game.force[2] = HOPELESS
@@ -306,11 +306,11 @@ func _raids() -> void:
 	_near("crew leaves abroad", game.force[0], 0.95)
 	_near("not from land", game.force[1], 1.0)
 	_near("nor at home", game.force[3], 1.0)
-	_near("the raided governor", game.kept[2], 0.7)
+	_near("the raided governor", game.kept[2], 0.75)
 	_near("the protected one", game.kept[7], 0.9)
 	_near("his protector", game.hoard[1], 0.1)
 	game.begin()
-	_near("a twentieth grows back", game.output[2], 0.715)
+	_near("a twentieth grows back", game.output[2], 0.7625)
 
 
 ## The world begins with one, as nobody is abroad. An outfit is 0.3 for the crew and 62 * 0.002 for the tank, 0.424. Loot of 2.5 outfits
@@ -482,21 +482,21 @@ func _strangers() -> void:
 	var game := Career.new(1, 4)
 	game.force[1] = SURE
 	game.travel(1, 2)
-	game.raid(1, 2, 0.4)
+	game.raid(1, 2, 0.2)
 	game.travel(1, 7)
-	_near("he brings his own name", game.opinion(7, 1)[0], 0.2)
+	_near("he brings his own name", game.opinion(7, 1)[0], 0.1)
 	game._die(1)
-	_near("he is feared where he is not known to be dead", game.opinion(2, 1)[0], 0.2)
+	_near("he is feared where he is not known to be dead", game.opinion(2, 1)[0], 0.1)
 	_near("not where he fell", game.opinion(7, 1)[0], 0.0)
 	_is("home has not heard of him", game.newest(Career.HOME, 2)[1] == "" and game.newest(Career.HOME, 7)[1] == "")
 	game.season = 3
 	_is("a stranger", game.set_out() == 4 and game.history[-1].slice(0, 4) == [3, "new", 4, Career.HOME])
 	game.travel(4, 2)
 	_is("is no dead man", game.opinion(2, 4) == PackedFloat64Array([0.0, 0.5]))
-	_near("who is feared still", game.opinion(2, 1)[0], 0.2 * pow(0.97, 3))
+	_near("who is feared still", game.opinion(2, 1)[0], 0.1 * pow(0.97, 3))
 	var fearful: PackedFloat64Array = [1.0, 0.0, 0.0, 1.0]
-	_is("so the stranger may guard against him", Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 - 1e-6))
-	_is("and for no more", not Bots.grants(fearful, game, 2, 4, 0.2 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 + 1e-6))
+	_is("so the stranger may guard against him", Bots.grants(fearful, game, 2, 4, 0.1 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 - 1e-6))
+	_is("and for no more", not Bots.grants(fearful, game, 2, 4, 0.1 * pow(0.97, 3) * (2.0 / 3.0 - 0.4) / 3.0 + 1e-6))
 	game.go_home(4)
 	game.travel(2, 7)
 	game.travel(2, 2)
@@ -896,8 +896,8 @@ func _deals() -> void:
 	game.travel(0, 1)
 	game.settle(0, 1, 0.2)
 	game.betray(0)
-	_near("half the output", game.output[1], 0.5)
-	_near("half of that carried off", game.loot[0], 0.35)
+	_near("a district", game.output[1], 0.75)
+	_near("half of that carried off", game.loot[0], 0.225)
 	_near("word broken", game.opinion(1, 0)[1], 0.0)
 	_is("he has no land", game.land[0] == Career.NOBODY and game.holder[1] == Career.NOBODY)
 

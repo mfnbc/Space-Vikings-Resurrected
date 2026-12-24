@@ -14,6 +14,7 @@ extends RefCounted
 
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
+const LandRules = preload("res://scripts/rules/land_rules.gd")
 const NewsRules = preload("res://scripts/rules/news_rules.gd")
 const Voyages = preload("res://scripts/core/voyages.gd")
 
@@ -32,7 +33,6 @@ const LOSS := 0.25
 const STRUCK := 0.5
 const GUARD := 0.5  ## a planet's own
 const EXPEDITION_LAG := 2  ## seasons a planet's ship to its sponsor takes to come back with an expedition
-const BETRAYAL := 0.5  ## the share of the output a protector takes when he turns
 const LEARN := 0.5  ## how far a loss moves a danger
 const RISE := 0.1  ## how far a word kept lifts a word; a word broken is worth nothing at once
 const FADE := 0.97  ## what is left of a danger a season later
@@ -73,7 +73,9 @@ var history: Array[Array] = []
 ## Expeditions by the season they come back to the planet that asked: [band, planet], and once they have come the line they
 ## went by and whether they met him. Those that have come are kept for tests and tellers.
 var hunts := {}
-## By planet: output, what its governor kept, his protector and that man's share of the output.
+## By planet: what each of its districts makes (land_rules.gd); their sum, the output, kept as it is read often; what its governor
+## kept, his protector and that man's share of the output.
+var districts: Array[PackedFloat64Array] = []
 var output := _row(planets, 1.0)
 var kept := _row(planets, 0.0)
 var holder := PackedInt32Array(Array(_row(planets, NOBODY)))
@@ -91,6 +93,8 @@ var _read: Array[PackedInt32Array] = []
 
 func _init(from_seed: int, of_bands: int = 0) -> void:
 	dice.seed = from_seed
+	for planet in planets:
+		districts.append(LandRules.whole())
 	for at in planets + 1:
 		ledgers.append([[0, "", NOBODY, at, 0.0, 0.0, 1.0, NOBODY, 0]])
 		books.append(PackedInt32Array(Array(_row(planets + 1, 1.0))))
@@ -268,11 +272,18 @@ func _abroad(who: int) -> bool:
 func begin() -> void:
 	_visits()
 	for planet in planets:
-		output[planet] += BandRules.RECOVERY * (1.0 - output[planet])
+		LandRules.regrow(districts[planet])
+		_add_up(planet)
 	for hunt: Array in hunts.get(season, []):
 		_hunt(hunt)
 	for i in mini(_followers(), MOST - out.size()):
 		set_out()
+
+
+func _add_up(planet: int) -> void:
+	output[planet] = 0.0
+	for makes in districts[planet]:
+		output[planet] += makes
 
 
 ## An expedition is back at the planet that asked for it. If the planet's book says he is dead or at home, that is all. Else it goes where
@@ -364,7 +375,8 @@ func travel(band: int, to: int) -> void:
 	place[band] = to
 
 
-## The band tries to take `part` of the output. Whoever loses, it or the protector, loses crew. Returns whether it could.
+## The band tries to take `part` of the output, or all there is where it lands. Whoever loses, it or the protector, loses crew.
+## Returns whether it could.
 func raid(band: int, planet: int, part: float) -> bool:
 	if dice.randf() < chance(force[band], help(planet)):
 		_plunder(band, planet, part, "raid")
@@ -381,8 +393,9 @@ func raid(band: int, planet: int, part: float) -> bool:
 
 
 func _plunder(band: int, planet: int, part: float, what: String) -> void:
-	var loss := part * output[planet]
-	output[planet] -= loss
+	var loss := LandRules.haul(districts[planet], part * output[planet])
+	districts[planet][LandRules.landing(districts[planet])] -= loss
+	_add_up(planet)
 	loot[band] += BandRules.LOOT_KEPT * loss
 	write(what, band, planet, loss)
 	_provoke(band, planet, loss)
@@ -421,9 +434,10 @@ func _empty(planet: int) -> void:
 	holder[planet] = NOBODY
 
 
+## A protector who turns takes all there is in one place, as any raider who meets no guard.
 func betray(band: int) -> void:
 	dismiss(land[band], "turned")
-	_plunder(band, place[band], BETRAYAL, "betrayal")
+	_plunder(band, place[band], 1.0, "betrayal")
 
 
 func end() -> void:

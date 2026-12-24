@@ -30,6 +30,7 @@ var kinds := {"evolved": 6, "drift": 12}
 ## Runs to evolve, each {"kind", "run"}; _evolve adds "bands" and "governors", each a list of the populations at each of
 ## Measures.SHOWN.
 var _runs: Array[Dictionary] = []
+var _games: Array[Dictionary] = []  # of all runs in one generation
 
 
 func _ready() -> void:
@@ -37,7 +38,7 @@ func _ready() -> void:
 	for kind: String in kinds:
 		for run in kinds[kind]:
 			_runs.append({"kind": kind, "run": run})
-	Run.parallel(_evolve, _runs.size())
+	_evolve()
 	print("evolved in %d s" % ((Time.get_ticks_msec() - clock) / 1000))
 	_save()
 	Measures.new().report(_runs)
@@ -60,53 +61,79 @@ func _save() -> void:
 	file.store_string("[\n%s\n]\n" % ",\n".join(runs))
 
 
-func _evolve(index: int) -> void:
-	var run := _runs[index]
-	var dice := RandomNumberGenerator.new()
-	dice.seed = hash([run.kind, run.run])
-	var bands := range(BANDS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice))
-	var governors := range(GOVERNORS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.GOVERNOR_DIALS, dice))
-	run.bands = []
-	run.governors = []
+## All runs side by side, a generation at a time, so that the games of all are shared out over the computer's threads.
+func _evolve() -> void:
+	for run in _runs:
+		var dice := RandomNumberGenerator.new()
+		dice.seed = hash([run.kind, run.run])
+		run.dice = dice
+		run.people = [range(BANDS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice)),
+			range(GOVERNORS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.GOVERNOR_DIALS, dice))]
+		run.bands = []
+		run.governors = []
 	for generation in GENERATIONS + 1:
-		if generation in Measures.SHOWN:
-			run.bands.append(bands)
-			run.governors.append(governors)
-		var scores := _scores(bands, governors, run.kind, dice)
-		bands = _next(bands, scores[0], dice)
-		governors = _next(governors, scores[1], dice)
+		_games.clear()
+		for run in _runs:
+			if generation in Measures.SHOWN:
+				run.bands.append(run.people[0])
+				run.governors.append(run.people[1])
+			run.games = [] if run.kind == "drift" else _seated(run)
+			_games.append_array(run.games)
+		Run.parallel(_play, _games.size())
+		for run in _runs:
+			var scores := _scores(run)
+			run.people = [_next(run.people[0], scores[0], run.dice), _next(run.people[1], scores[1], run.dice)]
 
 
-## The mean money of a life of every band style, and the money of every governor.
-func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGenerator) -> Array[PackedFloat64Array]:
-	var result: Array[PackedFloat64Array] = [PackedFloat64Array(), PackedFloat64Array()]
-	result[0].resize(BANDS)
-	result[1].resize(GOVERNORS)
-	if kind == "drift":
-		for list in result:
-			for i in list.size():
-				list[i] = dice.randf()
-		return result
-	var lives := PackedInt32Array()
-	lives.resize(BANDS)
+## The games of a run in a generation: who has which seat, by number, and the seed.
+func _seated(run: Dictionary) -> Array[Dictionary]:
+	var games: Array[Dictionary] = []
 	var posts := []
 	for turn in GAMES:
 		var who := []
 		for seating in SEATINGS:
-			who.append_array(Run.shuffled(BANDS, dice))
+			who.append_array(Run.shuffled(BANDS, run.dice))
 		# a list of whole shuffles seats every governor equally often
 		if posts.is_empty():
-			posts = Run.shuffled(GOVERNORS, dice)
-		var where := posts.slice(0, Career.planets)
+			posts = Run.shuffled(GOVERNORS, run.dice)
+		games.append({"kind": run.kind, "people": run.people, "who": who, "where": posts.slice(0, Career.planets), "seed": run.dice.randi()})
 		posts = posts.slice(Career.planets)
-		var game := Bots.play(Measures.career_of(kind, dice.randi()), who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
-			where.map(func(i: int) -> PackedFloat64Array: return governors[i]), bands)
-		for band in mini(who.size(), game.force.size()):
-			if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
-				result[0][who[band]] += game.score(band)
-				lives[who[band]] += 1
+	return games
+
+
+## Leaves "lives", the band and money of each that is judged, and "kept", by planet.
+func _play(index: int) -> void:
+	var seats := _games[index]
+	var who: Array = seats.who
+	var bands: Array = seats.people[0]
+	var governors: Array = seats.people[1]
+	var game := Bots.play(Measures.career_of(seats.kind, seats.seed), who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
+		seats.where.map(func(i: int) -> PackedFloat64Array: return governors[i]), bands)
+	seats.lives = []
+	for band in mini(who.size(), game.force.size()):
+		if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
+			seats.lives.append([who[band], game.score(band)])
+	seats.kept = game.kept
+
+
+## The mean money of a life of every band style, and the money of every governor.
+func _scores(run: Dictionary) -> Array[PackedFloat64Array]:
+	var result: Array[PackedFloat64Array] = [PackedFloat64Array(), PackedFloat64Array()]
+	result[0].resize(BANDS)
+	result[1].resize(GOVERNORS)
+	if run.kind == "drift":
+		for list in result:
+			for i in list.size():
+				list[i] = run.dice.randf()
+		return result
+	var lives := PackedInt32Array()
+	lives.resize(BANDS)
+	for seats: Dictionary in run.games:
+		for life: Array in seats.lives:
+			result[0][life[0]] += life[1]
+			lives[life[0]] += 1
 		for i in Career.planets:
-			result[1][where[i]] += game.kept[i]
+			result[1][seats.where[i]] += seats.kept[i]
 	for i in BANDS:
 		result[0][i] /= maxi(lives[i], 1)
 	return result

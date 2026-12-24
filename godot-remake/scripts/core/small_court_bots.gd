@@ -93,6 +93,7 @@ static func shares(style: PackedFloat64Array, court: Court) -> PackedFloat64Arra
 		result[ruler] = 1.0 - total
 		return result
 	total = 0.0
+	var lot := posmod(court.dice.seed, Court.SEATS)  # the seat that comes first where force is equal, another in another court
 	for seat in Court.SEATS:
 		result[seat] = 0.0
 		if seat == ruler:
@@ -101,7 +102,7 @@ static func shares(style: PackedFloat64Array, court: Court) -> PackedFloat64Arra
 		for other in Court.SEATS:
 			if other != ruler and other != seat:
 				var ahead := force[other] - force[seat] if style[STRONG] > 0.5 else force[seat] - force[other]
-				rank += int(ahead > 0.0 or (ahead == 0.0 and other < seat))
+				rank += int(ahead > 0.0 or (ahead == 0.0 and posmod(other - lot, Court.SEATS) < posmod(seat - lot, Court.SEATS)))
 		result[seat] = pow(style[EVEN], rank)
 		total += result[seat]
 	for seat in Court.SEATS:

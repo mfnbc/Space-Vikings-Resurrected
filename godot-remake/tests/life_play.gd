@@ -9,6 +9,7 @@ extends "res://tests/court_talk.gd"
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const Career = preload("res://scripts/core/career.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
+const LandRules = preload("res://scripts/rules/land_rules.gd")
 const Life = preload("res://scripts/core/life.gd")
 const Measures = preload("res://tests/career_measures.gd")
 const Voyages = preload("res://scripts/core/voyages.gd")
@@ -29,7 +30,8 @@ const LEARNT := {
 	"crew": "Abroad 1/20 of your crew leaves each season. At home you pay for fuel,
    then for crew. Nobody lends: without the fuel to go out and come back your
    band breaks up.",
-	"raid": "Half of what a raid takes is lost. Beaten, you lose a quarter of your crew.
+	"raid": "A raid lands in one place, where there is most to take, and takes no more
+   than there is. Half of it is lost. Beaten, you lose a quarter of your crew.
    An expedition that catches you kills half. Either may then wipe out your
    band, with a chance of what it lacks of a full crew: your life is over.",
 	"heal": "A planet regrows 1/20 of what it lacks each season.",
@@ -45,9 +47,8 @@ const LEARNT := {
    shrink. The governor sends you away once you are not worth your share.
    To turn on the planet next season, sack it and raid again, type turn at any
    question.",
-	"districts": "Each at court holds a district. Raiders land at the first and go on to
-   the next for what it does not have. The governor judges a guard by what the
-   ruler's own district has lost.",
+	"districts": "Each at court holds a district. Raiders land where there is most to take, and
+   of like districts in the first.",
 	"rule": "Raiders now deal with you. Tribute you pay comes off what you split.",
 	"post": "One band guards a planet. If he gets the post, your land share ends.",
 }
@@ -246,7 +247,8 @@ func _arrive(life: Life) -> void:
 	var here := game.place[life.you]
 	var guard := game.holder[here]
 	var makes := roundi(100.0 * game.output[here])
-	_say("  %s makes %d now. %s Your chance in a raid: %.0f%%." % [_places[here].to_upper(), makes, "No band guards it." if guard == Career.NOBODY
+	_say("  %s makes %d now, %.0f at most in one place. %s Your chance in a raid: %.0f%%." % [_places[here].to_upper(), makes,
+		100.0 * LandRules.haul(game.districts[here], 1.0), "No band guards it." if guard == Career.NOBODY
 		else "%s guards it, crew %.0f%%." % [called(guard), 100.0 * game.force[guard]], 100.0 * life.odds()])
 	_say("  Its governor expects %s." % _mind(life, here, life.you))
 	if makes < 95:

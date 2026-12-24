@@ -7,13 +7,14 @@ extends RefCounted
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const Career = preload("res://scripts/core/career.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
+const LandRules = preload("res://scripts/rules/land_rules.gd")
 const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 ## Written by tests/career_run.gd: a list of runs, each {"bands", "governors"}, as each run's are used to each other.
 const EVOLVED := "res://data/career_styles.json"
 
 enum {
-	TAKE,  ## the part of a planet's output he takes in a raid
+	TAKE,  ## the part of a planet's output he takes in a raid, if there is as much where he lands
 	DEMAND,  ## he demands tribute first where his danger is above this (times FEARED)
 	LEAVE,  ## how often he leaves when paid; else he raids as well
 	ASK,  ## the share of the output (times LAND) for which he offers to stay as protector
@@ -89,7 +90,7 @@ static func act(game: Career, band: int, bands: Array, governors: Array) -> void
 		game.settle(band, planet, style[ASK] * LAND)
 		return
 	if game.opinion(planet, band)[0] > style[DEMAND] * FEARED:
-		var ask := BandRules.LOOT_KEPT * style[TAKE] * game.output[planet]
+		var ask := BandRules.LOOT_KEPT * LandRules.haul(game.districts[planet], style[TAKE] * game.output[planet])
 		if _paid(governors[planet], game, planet, band, ask):
 			game.pay(band, planet, ask)
 			if game.dice.randf() < style[LEAVE]:
@@ -132,9 +133,8 @@ static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int
 
 ## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
 ## away: of all named in the planet's book that it does not say are dead. He takes it that raiders call as often as his own ledger
-## says they have, any he fears as likely as another, that harm heals by RECOVERY, and that the bands he cannot see have full
-## crews. `beside` is how the harm he looks at compares to the whole planet's.
-static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float, beside: float = 1.0) -> bool:
+## says they have, any he fears as likely as another, that harm heals by RECOVERY, and that the bands he cannot see have full crews.
+static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float) -> bool:
 	if part > style[GIVE] * LAND:
 		return false
 	var crew := game.force[band]
@@ -148,4 +148,4 @@ static func grants(style: PackedFloat64Array, game: Career, planet: int, band: i
 			harm += danger * spared
 			feared += int(danger > 0.0)
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
-	return pow(known[1], 2.0 * style[TRUST]) * harm * beside * lasting * game.calls[planet] / (maxi(feared, 1) * maxi(game.season, 1)) > part
+	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting * game.calls[planet] / (maxi(feared, 1) * maxi(game.season, 1)) > part

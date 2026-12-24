@@ -132,6 +132,13 @@ func _choices() -> void:
 	_all_near("all to the strongest", Bots.shares(_style(0.5, 0.0, 1.0), court), [0.5, 0.0, 0.5, 0.0])
 	_all_near("all to the weakest", Bots.shares(_style(0.5, 0.0, 0.0), court), [0.5, 0.5, 0.0, 0.0])
 	_all_near("alike", Bots.shares(_style(0.6, 1.0, 0.0), court), [0.4, 0.2, 0.2, 0.2])
+	# of three alike each comes first in some court, whatever his seat
+	var firsts := {}
+	for from_seed in Court.SEATS:
+		var alike := _court(0.0, from_seed)
+		alike.force = [0.4, 0.2, 0.2, 0.2]
+		firsts[Bots.shares(_style(0.5, 0.0, 1.0), alike).find(0.5, 1)] = true
+	_is("no seat is favoured", firsts.size() == 3)
 	_all_near("each half the one before", Bots.shares(_style(0.7, 0.5, 1.0), court), [0.3, 0.1, 0.4, 0.2])
 	court.owed = [0.0, 0.2, 0.0, 0.0]
 	_all_near("an honest man pays what he owes", Bots.shares(_style(0.5, 0.0, 1.0, 1.0), court), [0.8, 0.2, 0.0, 0.0])

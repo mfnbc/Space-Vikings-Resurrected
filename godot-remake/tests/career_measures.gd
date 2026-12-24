@@ -77,7 +77,8 @@ func report(runs: Array[Dictionary]) -> void:
 	var jobs := {}
 	for kind in WORLDS:
 		if not by.call(kind).is_empty():
-			jobs[kind] = _do(by.call(kind).map(func(run: Dictionary) -> Dictionary: return _job(run)))
+			jobs[kind] = _do(by.call(kind).map(func(run: Dictionary) -> Dictionary:
+				return _job(run).merged({"tally": {}} if kind == "evolved" else {})))
 		if kind != "evolved":
 			jobs[kind + ", evolved"] = _do(evolved.map(func(run: Dictionary) -> Dictionary: return _job(run, kind)))
 	_seasons(jobs.evolved)
@@ -88,8 +89,8 @@ func report(runs: Array[Dictionary]) -> void:
 	_births(jobs)
 	_ventures(jobs)
 	_expeditions(jobs)
-	_books(evolved)
-	_guards(evolved)
+	_books(jobs.evolved)
+	_guards(evolved, jobs.evolved)
 	_ways(evolved)
 	_chronicle(evolved)
 
@@ -643,11 +644,9 @@ static func survey(game: Career, tally: Dictionary) -> void:
 		_add(tally, "both", by * (by - 1) / 2.0 / pairs)
 
 
-func _books(evolved: Array) -> void:
+func _books(jobs: Array) -> void:
 	print("\nBOOKS of the evolved at each season's end. Seasons between the newest line a place has about another planet and now (age),")
 	print("and between it and the newest there is (late), by whether it is one voyage away, and for home. A governor fears a band above %.1f" % FEARS)
-	var jobs := _do(evolved.map(func(run: Dictionary) -> Dictionary:
-		return _job(run).merged({"tally": {}})))
 	tell_books(jobs.map(func(job: Dictionary) -> Dictionary: return job.tally))
 	_worlds(jobs)
 
@@ -689,7 +688,7 @@ func tell_books(tallies: Array) -> void:
 
 ## Raids on planets with a protector and without, and whether planets are better off for having one: the evolved as they are,
 ## with one planet that gives nobody land, and with all.
-func _guards(evolved: Array) -> void:
+func _guards(evolved: Array, as_they_are: Array) -> void:
 	print("\nGUARDS: raids tried in 100 seasons of a planet and the share won, with a protector and without; what befell protectors, a game")
 	var jobs: Array[Dictionary] = []
 	var rate := func(over: Callable) -> String: return _told(jobs.map(func(job: Dictionary) -> float: return over.call(func(key: String) -> float:
@@ -698,7 +697,7 @@ func _guards(evolved: Array) -> void:
 	var kept := []
 	for barren: int in [0, 1, Career.planets]:
 		# in place, as `rate` holds this very list
-		jobs.assign(_do(evolved.map(func(run: Dictionary) -> Dictionary:
+		jobs.assign(as_they_are if barren == 0 else _do(evolved.map(func(run: Dictionary) -> Dictionary:
 			return _job(run).merged({"barren": barren}))))
 		kept.append("  %-28s %-13s %-13s %-13s" % [["as they are", "the first gives no land", "none gives land"][barren if barren < 2 else 2],
 			rate.call(func(of: Callable) -> float: return of.call("first")), rate.call(func(of: Callable) -> float: return of.call("kept")),
@@ -749,7 +748,8 @@ func _ways(evolved: Array) -> void:
 				var style := _mean_style(run.bands[LAST])
 				style[Bots.ASK] = way[0] if way[0] > 0.0 else style[Bots.ASK]
 				style[Bots.BETRAY] = way[1]
-				return _job(run).merged({"pool": [style]} if alike else {"one": style, "games": 3 * GAMES}, true)))
+				# where all are alike a few games have hundreds of lives
+				return _job(run).merged({"pool": [style], "games": GAMES / 4} if alike else {"one": style, "games": 3 * GAMES}, true)))
 			if way == ways["traitor, own price"]:
 				traitors = jobs
 			line += " %-20s" % ("%s (%.2f)" % [_told(jobs.map(func(job: Dictionary) -> float: return Old.mean(_of(job.careers, "score")))),

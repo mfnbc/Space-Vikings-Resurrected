@@ -26,7 +26,7 @@ const NAME := 3  ## raids won that make a name
 ## By name: the loss he raids for, whether he takes each loot home, the raids he wins before he asks for land, the share he
 ## asks, and the chance alone above which he challenges a ruler (promising each backer a quarter). As ruler he pays the
 ## strongest seat 30%, keeps his word, pays a raider what he may lose and keeps the post, or with "post" gives it away. With
-## "tribute" he demands half of what a planet makes before he raids, and leaves when paid.
+## "tribute" he demands half of what a raid may take before he raids, and leaves when paid.
 const HABITS := {
 	"do nothing": [],
 	"raid hard, stay out": [1.0, false, 999, 0.0, NEVER],
@@ -71,8 +71,8 @@ class Habit:
 		var won := game.history.filter(func(deed: Array) -> bool: return deed[2] == life.you and deed[1] == "raid").size()
 		if won >= dials[2] and life.ask_land(dials[3]):
 			return
-		if "tribute" in dials and life.demand(0.5 * game.output[best]):
-			game.pay(life.you, best, 0.5 * game.output[best])
+		if "tribute" in dials and life.demand(0.5 * Bots.LandRules.haul(game.districts[best], 1.0)):
+			game.pay(life.you, best, 0.5 * Bots.LandRules.haul(game.districts[best], 1.0))
 			return
 		life.raid(dials[0])
 
@@ -121,7 +121,7 @@ class Twin:
 		life.go(to)
 		if life.ask_land(style[Bots.ASK] * Bots.LAND):
 			return
-		var ask := Bots.BandRules.LOOT_KEPT * style[Bots.TAKE] * game.output[to]
+		var ask := Bots.BandRules.LOOT_KEPT * Bots.LandRules.haul(game.districts[to], style[Bots.TAKE] * game.output[to])
 		if game.opinion(to, life.you)[0] > style[Bots.DEMAND] * Bots.FEARED and life.demand(ask):
 			game.pay(life.you, to, ask)
 			if game.dice.randf() < style[Bots.LEAVE]:

@@ -54,7 +54,7 @@ class Scripted:
 		if asked.begins_with("Go where"):
 			return "h" if draw > 7 or asked.contains("no fuel") else LETTERS[dice.randi_range(0, Career.planets - 1)]
 		if asked.begins_with("  r raid"):
-			return ["r", "r 18", "r 60", "t 10", "t 30", "l 10", "l 5"][draw - 3]
+			return ["r", "r 18", "r 60", "t 10", "t 30", "l 5", "l 2"][draw - 3]
 		if asked.begins_with("Split"):
 			return "%d %d 5" % [draw, 4 * draw]
 		if asked.begins_with("Challenge"):
@@ -156,7 +156,7 @@ func _seats() -> void:
 		life._leave()
 		_near("he leaves with his crew", game.force[life.you], crew)
 		_is("and without land", life.court == null and game.land[life.you] == Career.NOBODY and game.holder[2] == Career.NOBODY)
-		_near("having sacked it as any band does", game.output[2], 0.5)
+		_near("having sacked a district as any band does", game.output[2], 0.75)
 		_near("and broken his word", game.opinion(2, life.you)[1], 0.0)
 	var life := _alone(3)
 	life.game.force[life.you] = SURE
