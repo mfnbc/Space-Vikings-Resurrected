@@ -5,6 +5,7 @@ extends Node
 
 const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
+const Land = preload("res://scripts/core/land.gd")
 const StarChart = preload("res://scripts/core/star_chart.gd")
 const Voyages = preload("res://scripts/core/voyages.gd")
 
@@ -23,6 +24,7 @@ class Traced:
 	var unasked := 0  # seasons in which others set out than those whom news come since the last sent, or the one if nobody is abroad
 	var lost_way := 0  # voyages that are none, or that leave no fuel for the way home
 	var stops := 0  # voyages home that ended on the way
+	var harvested := 0.0
 	var before: PackedInt32Array
 
 	func _init(from_seed: int) -> void:
@@ -73,6 +75,12 @@ class Traced:
 		unasked += int(many < floori(fair) or many > floori(fair) + 1 or many < int(not abroad)) if abroad or fair >= 1.0 else int(many != 1)
 		return many
 
+	func end() -> void:
+		for band in out:
+			if land[band] != NOBODY:
+				harvested += places[land[band]][1] * places[land[band]][5] * maxf(1.0 - missed[band], 0.0)
+		super()
+
 	func go_home(band: int) -> void:
 		super(band)
 		stops += int(place[band] != HOME)
@@ -91,6 +99,9 @@ func _ready() -> void:
 	_raids()
 	_wear()
 	_holdings()
+	_people()
+	_prospects()
+	_moves()
 	_answers()
 	_offers()
 	_knowing()
@@ -209,10 +220,10 @@ func _ways() -> void:
 	game.best[0] = 0.9
 	game.hoard[0] = 1.0
 	for stop: int in [4, Career.HOME, Career.HOME]:
-		Bots.act(game, 0, [PackedFloat64Array([0.0, 1.0, 1.0, 0.6])])
+		Bots.act(game, 0, [PackedFloat64Array([0.0, 1.0, 1.0, 0.6, 0.0])])
 		_is("one voyage", game.place[0] == stop and game.land[0] == Career.NOBODY)
 	game.fit[0] = 0.55
-	Bots.act(game, 0, [PackedFloat64Array([1.0, 0.0, 1.0, 0.6])])
+	Bots.act(game, 0, [PackedFloat64Array([1.0, 0.0, 1.0, 0.6, 0.0])])
 	_is("fit for him is of what he can still be", game.place[0] != Career.HOME)
 
 
@@ -259,11 +270,22 @@ func _visitors() -> void:
 	_near("two", met[2] / 3000.0, 0.5, 0.03)
 
 
-## A holding on planet 7, worth `living`, in a country where nothing else is.
-func _site(game: Career, living: float, holder: int = Career.FOLK, country: Array = [[7, 0.0, Career.FOLK, Career.NOBODY, []]]) -> Array:
-	var site := [7, living, holder, Career.NOBODY, country]
+## A place on planet 7 that can yield `living`, fully peopled if somebody holds it, in a country where nothing else is.
+func _site(game: Career, living: float, holder: int = Land.FOLK, country: Array = [_empty(1e-9)], people: float = -1.0) -> Array:
+	var site := [7, living, holder, Career.NOBODY, country, people if people >= 0.0 else float(holder != Land.EMPTY)]
 	game._number(site)
 	return site
+
+
+func _empty(living: float) -> Array:
+	return [7, living, Land.EMPTY, Career.NOBODY, [], 0.0]
+
+
+## A band with land that is already fully peopled.
+func _landed(game: Career, band: int, living: float) -> void:
+	var site := _site(game, living, Land.EMPTY)
+	game.settle(band, site, "settled")
+	site[Land.PEOPLE] = 1.0
 
 
 ## A fifth of all places are worth more than half the best and half have somebody living there. There is always more country, and what bands do
@@ -276,15 +298,16 @@ func _country() -> void:
 	var all := game.known(0)
 	_is("as many as he has looked at", all.size() == TRIES)
 	_near("few are good", all.filter(func(site: Array) -> bool: return site[1] > 0.5).size() / float(TRIES), 0.2, 0.025)
-	_near("half are held", all.filter(func(site: Array) -> bool: return site[2] == Career.FOLK).size() / float(TRIES), 0.5, 0.03)
-	var best := Career.pick(all, false)
-	_is("the best that somebody holds", best[2] == Career.FOLK and all.all(func(site: Array) -> bool: return site[1] <= best[1] or site[2] == Career.EMPTY))
-	_is("none is nothing", Career.pick([best], true).is_empty())
+	_near("half are held", all.filter(func(site: Array) -> bool: return site[2] == Land.FOLK).size() / float(TRIES), 0.5, 0.03)
+	var best := Land.pick(all, false)
+	_is("those have all their people, the others none", all.all(func(site: Array) -> bool: return site[5] == float(site[2] == Land.FOLK)))
+	_is("the best that somebody holds", best[2] == Land.FOLK and all.all(func(site: Array) -> bool: return site[1] <= best[1] or site[2] == Land.EMPTY))
+	_is("none is nothing", Land.pick([best], true).is_empty())
 	var living: float = best[1]
 	for i in 50:
 		if game.alive(0):
 			game.raid(0, best)
-	_is("fifty raids on it leave it what it was", best[1] == living and best[2] == Career.FOLK)
+	_is("fifty raids on it leave it what it was", best[1] == living and best[2] == Land.FOLK)
 	_is("and it has one number", game.places == [best] and game.sites[7] == [best])
 
 
@@ -314,8 +337,8 @@ func _raids() -> void:
 	var game := Career.new(3, 3)
 	for band in 3:
 		game._travel(band, 7)
-	game.settle(1, _site(game, 0.8, Career.EMPTY), "settled")
-	game.settle(2, _site(game, 0.5, Career.EMPTY), "settled")
+	_landed(game, 1, 0.8)
+	_landed(game, 2, 0.5)
 	game.fit[2] = 2.0
 	game.raid(2, game.places[game.land[1]])
 	game.end()
@@ -326,37 +349,37 @@ func _raids() -> void:
 	_near("the season after all of it", game.hoard[1], 1.6 * 0.8)
 
 
-## Season by season without weight 0.85, 0.7225 of the fitness is left, and a tenth of each loss is for good. A raid is no rest. At home, or on
+## Season by season without weight 0.875, 0.765625 of the fitness is left, and a tenth of each loss is for good. A raid is no rest. At home, or on
 ## land, 0.35 of what can mend does, a season.
 func _wear() -> void:
 	var game := Career.new(1, 3)
 	for band in 2:
 		game._travel(band, 7)
 	game.end()
-	_near("after one", game.fit[0], 0.85)
-	_near("at best", game.best[0], 0.985)
+	_near("after one", game.fit[0], 0.875)
+	_near("at best", game.best[0], 0.9875)
 	_near("at home all of it", game.fit[2], 1.0)
 	game.fit[0] = 2.0
 	game.raid(0, _site(game, 0.5))
-	game.fit[0] = 0.85
+	game.fit[0] = 0.875
 	game.end()
-	_near("after two, with a raid", game.fit[0], 0.7225)
-	_near("at best", game.best[0], 0.97225)
-	_near("the same without", game.fit[1], 0.7225)
-	game.settle(0, _site(game, 0.5, Career.EMPTY), "settled")
+	_near("after two, with a raid", game.fit[0], 0.765625)
+	_near("at best", game.best[0], 0.9765625)
+	_near("the same without", game.fit[1], 0.765625)
+	game.settle(0, _site(game, 0.5, Land.EMPTY), "settled")
 	game.end()
-	_near("on land", game.fit[0], 0.7225 + 0.35 * (0.97225 - 0.7225))
+	_near("on land", game.fit[0], 0.765625 + 0.35 * (0.9765625 - 0.765625))
 	game.go_home(1)
 	game.end()
-	_near("at home, after three", game.fit[1], 0.614125 + 0.35 * (0.9614125 - 0.614125))
+	_near("at home, after three", game.fit[1], 0.669921875 + 0.35 * (0.9669921875 - 0.669921875))
 	for season in 200:
 		game.end()
-	_near("never all", game.fit[1], 0.9614125, 1e-6)
-	_near("so much of the chance", game.slip(1), 0.9 * 0.9614125, 1e-6)
+	_near("never all", game.fit[1], 0.9669921875, 1e-6)
+	_near("so much of the chance", game.slip(1), 0.9 * 0.9669921875, 1e-6)
 	game.wear = 0.0
 	game._travel(1, 7)
 	game.end()
-	_near("without wear none", game.fit[1], 0.9614125, 1e-6)
+	_near("without wear none", game.fit[1], 0.9669921875, 1e-6)
 
 
 ## Every place has one holder and every holder one place.
@@ -364,25 +387,102 @@ func _holdings() -> void:
 	var game := Career.new(1, 3)
 	for band in 3:
 		game._travel(band, 7)
-	var empty := _site(game, 0.7, Career.EMPTY)
+	var empty := _site(game, 0.7, Land.EMPTY)
 	game.loot[0] = 0.2
 	game.settle(0, empty, "settled")
 	_is("he holds it", empty[2] == 0 and game.land[0] == empty[3])
-	_near("told with what it is worth", game.history[-1][4], 0.7)
+	_near("told with what it can yield", game.history[-1][4], 0.7)
+	_near("what he had is put by", game.hoard[0], 0.2)
 	game.end()
-	_near("he has put by what he had and what it brought", game.hoard[0], 0.9)
-	var big := _site(game, 0.9)
+	_near("his crew has made a tenth of the best", game.hoard[0], 0.2 + 0.1)
+	var big := _site(game, 0.9, Land.FOLK, [_empty(1e-9)], 0.5)
 	game.divide(1, big, 0.3)
 	_near("what is left", big[1], 0.6)
+	_near("with as many people to the acre", big[5], 0.5)
 	_near("what he has", game.places[game.land[1]][1], 0.3)
+	_near("with its share of the people and his crew", Land.yields(game.places[game.land[1]]), 0.15 + 0.1)
 	_is("the same country", is_same(game.around(big), game.around(game.places[game.land[1]])))
-	var other := _site(game, 0.8, Career.EMPTY)
+	var other := _site(game, 0.8, Land.EMPTY)
+	empty[5] = 0.5
 	game.settle(0, other, "given")
-	_is("who moves leaves the old empty", empty[2] == Career.EMPTY and other[2] == 0)
+	_is("who moves leaves the old to those he brought there", empty[2] == Land.FOLK and other[2] == 0)
+	_near("and takes his crew", Land.yields(empty), 0.35 - 0.1)
 	game._die(0)
-	_is("so does who dies", other[2] == Career.EMPTY and game.land[0] == Career.NOBODY)
+	_is("where there was only his crew nobody is left", other[2] == Land.EMPTY and other[5] == 0.0 and game.land[0] == Career.NOBODY)
 	game.leave(1)
-	_is("and who leaves", game.land[1] == Career.NOBODY and game.places[3][2] == Career.EMPTY and game.history[-1][1] == "left")
+	_is("who leaves has none", game.land[1] == Career.NOBODY and game.history[-1][1] == "left")
+	_is("and the others stay", game.places[2][2] == Land.FOLK)
+
+
+## A tenth of the people the best land feeds is a crew, and as many more cost an outfit, 0.424: a holding of 0.5 lacks four such, for 1.696.
+## Those who are there grow by 0.015 of themselves a season where there is room, half that where half is taken.
+func _people() -> void:
+	var game := Career.new(1, 2)
+	game._travel(0, 7)
+	_near("half a crew", Land.manned(0.05, 0.5), 0.1)
+	_near("poor land is full with less", Land.manned(0.05, 0.02), 1.0)
+	game.hoard[0] = 1.0
+	var site := _site(game, 0.5, Land.EMPTY)
+	game.settle(0, site, "settled")
+	_near("a crew", site[5], 0.2)
+	game.bring(0, 0.424)
+	_near("as many more", site[5], 0.4)
+	_near("paid for", game.hoard[0], 0.576)
+	_is("and told", game.history[-1].slice(1, 5) == ["brought", 0, 7, 0.424])
+	game.end()
+	_near("they have made", game.hoard[0], 0.576 + 0.2)
+	_near("and grown", site[5], 0.4 + 0.015 * 0.4 * 0.6)
+	game.bring(0, 100.0)
+	_near("no more than he has", game.hoard[0], 0.0)
+	game.hoard[0] = 100.0
+	game.bring(0, 100.0)
+	_near("nor than there is room for", site[5], 1.0)
+	var lines := game.history.size()
+	game.bring(0, 100.0)
+	_is("full is full", game.history.size() == lines and game.hoard[0] > 98.0)
+	# a thinly peopled holding is hardly worth raiding
+	var thin := _site(game, 0.9, Land.FOLK, [_empty(1e-9)], 0.1)
+	game._travel(1, 7)
+	game.fit[1] = 2.0
+	game.raid(1, thin)
+	_near("three tenths of what it yields now", game.loot[1], 0.027)
+	_is("whom he raids", Bots.prey(game, 1) == site)
+	_near("news tells of what is yielded, and of what empty land could", game.history[-1][7], 0.5)
+	game.sites[7].assign([thin])
+	game.write("raid", 1, 7)
+	_near("news tells what it yields now", game.history[-1][Career.RICHEST], 0.09)
+
+
+## Over two seasons without growth, land of 0.5 with a crew: 0.1 and 0.1. With 0.424 spent at once 0.2 and 0.2, less that. With all spent that
+## it brings, 0.1, then for that 0.1 / 4.24 more people.
+func _prospects() -> void:
+	_near("nothing spent", Land.prospect(0.5, 0.2, 0.424, 0.0, 4.24, 0.0, 2), 0.1)
+	_near("what he brings spent", Land.prospect(0.5, 0.2, 0.0, 1.0, 4.24, 0.0, 2), (0.1 - 0.1 + 0.1 + 0.1 / 4.24) / 2.0)
+	_near("his money too", Land.prospect(0.5, 0.2, 0.424, 1.0, 4.24, 0.0, 2), (0.2 + 0.2 + 0.2 / 4.24 - 0.424 - 0.2) / 2.0)
+	_near("full land what it yields", Land.prospect(0.5, 1.0, 9.0, 1.0, 4.24, 0.015, 20), 0.5)
+	# it says what then happens
+	var game := Career.new(1, 1)
+	game._travel(0, 7)
+	game.hoard[0] = 0.7
+	var said := Bots.own(game, 0, 0.8, 0.0, 0.6)
+	game.settle(0, _site(game, 0.8, Land.EMPTY), "settled")
+	for season in 20:
+		game.bring(0, 0.6 * game.hoard[0])
+		game.end()
+	_near("twenty seasons as foretold", (game.hoard[0] - 0.7) / 20.0, said)
+
+
+## Who has land moves to empty land he knows if it promises more than his own does as it now is.
+func _moves() -> void:
+	for case: Array in [[0.2, true], [1.0, false]]:
+		var game := Career.new(1, 1)
+		game._travel(0, 7)
+		var better := _empty(0.9)
+		var own := _site(game, 0.5, Land.EMPTY, [better])
+		game.settle(0, own, "settled")
+		own[5] = case[0]
+		Bots.act(game, 0, [PackedFloat64Array([1.0, 0.0, 0.0, 0.0, 1.0])])
+		_is("from land peopled %.1f" % case[0], (better[2] == 0) == case[1])
 
 
 ## A holding of 0.8 raided for the first time by a man without land: bearing it costs 1/2 * 0.9 * 0.4 * 0.8 * 20 = 2.88, paying 4.32. He
@@ -406,32 +506,43 @@ func _answers() -> void:
 	_is("after four it shares", told.call(all) == ["share", "pay", "ignore"])
 	_near("sure as 4 in 5", all[2][0], 4.608)
 	_near("a payment refused brings him for sure", cost.call(Bots.choices(game, site, 0, true), "ignore"), 5.76)
-	for case: Array in [[0.18, false], [0.2, true]]:
-		site = _site(game, 0.8, Career.FOLK, [[7, case[0], Career.EMPTY, Career.NOBODY, []]])
+	# a crew without money makes of empty land in 20 seasons what prospect says, and that must be enough
+	for case: Array in [[0.18, false], [0.2, false], [0.4, true]]:
+		site = _site(game, 0.8, Land.FOLK, [_empty(case[0])])
 		game.write("raid", 0, 7, 0.24, 0.0, site[3])
 		all = Bots.choices(game, site, 0, false)
-		_is("an empty place if it is good enough", ("find" in told.call(all)) == case[1])
+		_is("an empty place", ("find" in told.call(all)) == case[1])
+		_is("if it is good enough", (Land.prospect(case[0], 0.1 / case[0], 0.0, 1.0, 4.24, 0.015, 20) >= 0.189) == case[1])
 		_is("costs nothing", not case[1] or (all[0][1] == "find" and all[0][0] == 0.0))
-	site = _site(game, 0.8, Career.FOLK, [0.9, 0.3, 0.1, 0.25].map(func(living: float) -> Array: return [7, living, Career.EMPTY, Career.NOBODY, []]))
+	site = _site(game, 0.8, Land.FOLK, [0.9, 0.5, 0.1, 0.45].map(_empty))
 	game.write("raid", 0, 7, 0.24, 0.0, site[3])
-	_near("the least that is enough", Bots.choices(game, site, 0, false)[0][2][1], 0.25)
+	_near("the least that is enough", Bots.choices(game, site, 0, false)[0][2][1], 0.45)
+	# half peopled the same land is worth half as much to raid, and what he gives of it must be twice as large
+	game = Career.new(1, 2)
+	game._travel(0, 7)
+	site = _site(game, 0.8, Land.FOLK, [_empty(1e-9)], 0.5)
+	game.write("raid", 0, 7, 0.12, 0.0, site[3])
+	all = Bots.choices(game, site, 0, false)
+	_near("to bear it", all[0][0], 1.44)
+	_near("this much", all[1][2], 0.189)
+	_near("which costs him", all[1][0], 1.89)
 	# with land of 0.6 he keeps quiet for a little more of it, and is raided back only if it would stop him: his 0.216 against 1.4 times his land
 	game = Career.new(1, 2)
 	game._travel(0, 7)
-	game.settle(0, _site(game, 0.6, Career.EMPTY), "settled")
+	_landed(game, 0, 0.6)
 	site = _site(game, 0.8)
 	game.write("raid", 0, 7, 0.24, 0.0, site[3])
 	all = Bots.choices(game, site, 0, false)
 	_near("to go back at him", cost.call(all, "strike"), 0.8 - 0.27 * 0.6)
 	_is("is cheapest", told.call(all)[0] == "strike" and "share" not in told.call(all))
 	game.places[0][1] = 0.154
-	_is("still", "strike" not in told.call(Bots.choices(game, site, 0, false)))
+	_is("who would come all the same is not struck", "strike" not in told.call(Bots.choices(game, site, 0, false)))
 	var hit := 0
 	for i in TRIES / 4:
 		game = Career.new(i, 2)
 		for band in 2:
 			game._travel(band, 7)
-			game.settle(band, _site(game, 0.6, Career.EMPTY), "settled")
+			_landed(game, band, 0.6)
 		game.strike(game.places[1], 0)
 		game.end()
 		if game.history.any(func(deed: Array) -> bool: return deed[1] == "struck"):
@@ -445,25 +556,36 @@ func _answers() -> void:
 
 ## Who will not have what he is offered is dealt with as is next cheapest; who takes it has it. Who is paid is paid each time he comes.
 func _offers() -> void:
-	for least: float in [0.5, 0.9]:
+	for least: float in [0.2, 0.9]:
 		var game := Career.new(1, 1)
 		game._travel(0, 7)
 		game.fit[0] = 2.0
-		var site := _site(game, 0.8, Career.FOLK, [[7, 0.6, Career.EMPTY, Career.NOBODY, []]])
-		Bots.raid(game, 0, site, [PackedFloat64Array([least, 1.0, 0.0, 0.0])])
-		_is("0.6 for one who wants %.1f" % least, (game.land[0] != Career.NOBODY) == (least == 0.5))
-		_is("given", least > 0.5 or (game.history[-1][1] == "given" and site[4][0][2] == 0))
+		var site := _site(game, 0.8, Land.FOLK, [_empty(0.6)])
+		Bots.raid(game, 0, site, [PackedFloat64Array([least, 1.0, 0.0, 0.0, 1.0])])
+		_is("0.6 for one who wants %.1f" % least, (game.land[0] != Career.NOBODY) == (least == 0.2))
+		_is("given", least > 0.2 or (game.history[-1][1] == "given" and site[4][0][2] == 0))
 	var game := Career.new(1, 1)
 	game._travel(0, 7)
 	game.fit[0] = 2.0
 	var site := _site(game, 0.8)
+	var never: PackedFloat64Array = [1.0, 1.0, 0.0, 0.0, 1.0]
 	for i in 4:
-		Bots.raid(game, 0, site, [PackedFloat64Array([1.0, 1.0, 0.0, 0.0])])
+		Bots.raid(game, 0, site, [never])
 	_is("borne three times, then to be paid for", game.payers[0].has(site[3]))
 	game.fit[0] = 0.0
-	Bots.raid(game, 0, site, [PackedFloat64Array([1.0, 1.0, 0.0, 0.0])])
+	Bots.raid(game, 0, site, [never])
 	_near("which takes no slipping in", game.loot[0], 4 * 0.24 + 0.216)
 	_is("and goes on", game.payers[0].has(site[3]) and game.history[-1][1] == "paid")
+	# who wants no more than a share has it, with the people on it
+	game = Career.new(1, 1)
+	game._travel(0, 7)
+	game.fit[0] = 2.0
+	site = _site(game, 0.8)
+	for i in 4:
+		if game.land[0] == Career.NOBODY:
+			Bots.raid(game, 0, site, [PackedFloat64Array([0.15, 1.0, 0.0, 0.0, 1.0])])
+	_is("a share", game.history[-1][1] == "shared")
+	_near("peopled", Land.yields(game.places[game.land[0]]), 0.189)
 
 
 ## A band knows the places the planet's ledger tells of and the country it has seen. What others have seen, and what is done where no ship has
@@ -475,7 +597,7 @@ func _knowing() -> void:
 	game._look(0)
 	_is("his four", game.known(0).size() == 4 and game.known(1).is_empty())
 	var one: Array = game.seen[0][0]
-	one[2] = Career.FOLK
+	one[2] = Land.FOLK
 	game.fit[0] = 2.0
 	game.raid(0, one)
 	_is("a deed tells of a place", game.known(1) == [one] and game.known(0).size() == 4)
@@ -488,17 +610,19 @@ func _knowing() -> void:
 	# a rich holding, and empty land, count only once a ship has told
 	game = Career.new(1, 2)
 	game.places.clear()
-	var plain := Bots.hopes(game, 1, 7, 0.5)
+	var style: PackedFloat64Array = [0.1, 0.0, 0.0, 0.0, 1.0]
+	var never: PackedFloat64Array = [0.95, 0.0, 0.0, 0.0, 1.0]
+	var plain := Bots.hopes(game, 1, 7, style)
 	_near("what a raid is worth in a country nobody knows, less the fuel", plain, 0.27 * Bots.promise - 23.121 * 0.002, 1e-3)
 	_site(game, 1.0)
-	_site(game, 0.9, Career.EMPTY)
+	_site(game, 0.9, Land.EMPTY)
 	game.write("raid", 0, 7, 0.3, 0.0, 0)
-	_near("nobody has told", Bots.hopes(game, 1, 7, 0.5), plain)
+	_near("nobody has told", Bots.hopes(game, 1, 7, style), plain)
 	game._bring(game.books[7], Career.HOME)
-	_near("the land", Bots.hopes(game, 1, 7, 0.5), 0.9 - 23.121 * 0.002, 1e-3)
-	_near("for one who wants no less the raid", Bots.hopes(game, 1, 7, 0.95), 0.27 - 23.121 * 0.002, 1e-3)
+	_near("the land", Bots.hopes(game, 1, 7, style), Land.prospect(0.9, 0.1 / 0.9, 0.0, 1.0, 4.24, 0.015, 20) - 23.121 * 0.002, 1e-3)
+	_near("for one who wants no less the raid", Bots.hopes(game, 1, 7, never), 0.27 - 23.121 * 0.002, 1e-3)
 	game.fit[1] = 0.5
-	_near("half as much for one half as fit", Bots.hopes(game, 1, 7, 0.95), 0.135 - 23.121 * 0.002, 1e-3)
+	_near("half as much for one half as fit", Bots.hopes(game, 1, 7, never), 0.135 - 23.121 * 0.002, 1e-3)
 
 
 ## The world begins with one, as nobody is abroad. An outfit is 0.3 for the crew and 62 * 0.002 for the tank, 0.424. Loot of 2.5 outfits
@@ -532,7 +656,7 @@ func _setting_out() -> void:
 	game = Career.new(1, 3)
 	game._travel(1, 7)
 	game._travel(2, 7)
-	game.settle(2, _site(game, 0.5, Career.EMPTY), "settled")
+	game.settle(2, _site(game, 0.5, Land.EMPTY), "settled")
 	game.write("home", 0, Career.HOME, 1000.0)
 	_is("no more than the cap, those on land not counted", _sent(game) == Career.MOST - 2 and game.out.size() == Career.MOST + 1)
 
@@ -555,7 +679,7 @@ func _abroad() -> void:
 	game = Career.new(1, 1)
 	game._travel(0, 7)
 	_is("home has seen him go", _sent(game) == 0)
-	game.settle(0, _site(game, 0.5, Career.EMPTY), "settled")
+	game.settle(0, _site(game, 0.5, Land.EMPTY), "settled")
 	_is("land nobody has told of", _sent(game) == 0)
 	game._bring(game.books[7], Career.HOME)
 	_is("who has land is not abroad", _sent(game) == 1)
@@ -606,22 +730,22 @@ func _histories() -> void:
 		var bands := []
 		var game := Traced.new(i)
 		var again := Bots.play(Career.new(i), [], pool)
-		var made := 0.0
 		for season in Career.SEASONS:
 			Bots.play_season(game, bands, pool)
 			_is("no more than the cap", Array(game.out).filter(func(band: int) -> bool: return game.land[band] == Career.NOBODY).size() <= Career.MOST)
 			_is("each has a style", bands.size() == game.force.size())
 			for band in game.out:
 				var own := game.land[band]
-				made += 0.0 if own == Career.NOBODY else game.places[own][1] * maxf(1.0 - game.missed[band], 0.0)
 				_is("land and holder agree", own == Career.NOBODY or (game.places[own][2] == band and game.places[own][0] == game.place[band]))
 				_is("nobody runs dry", game.fuel[band] >= 0.0 and game.force[band] > 0.0 and game.force[band] <= 1.0)
 				_is("fitness is a part", game.fit[band] > 0.0 and game.fit[band] <= game.best[band] + 1e-9 and game.best[band] <= 1.0)
 				_is("nobody owes", game.hoard[band] >= 0.0 and game.loot[band] >= 0.0)
 		for number in game.places.size():
 			var site := game.places[number]
-			_is("a place is a part", site[1] >= 0.0 and site[1] <= 1.0 and site[3] == number)
+			_is("a place is a part", site[1] >= 0.0 and site[1] <= 1.0 and site[5] >= 0.0 and site[5] <= 1.0 and site[3] == number)
+			_is("only empty places have nobody", (site[2] == Land.EMPTY) == (site[5] == 0.0))
 			_is("the dead hold nothing", site[2] < 0 or game.land[site[2]] == number)
+		var made := game.harvested
 		var struck := 0.0
 		for deed in game.history:
 			whats[deed[1]] = true
@@ -632,6 +756,8 @@ func _histories() -> void:
 					_is("three tenths at most", deed[4] <= 0.3)
 				"home":
 					made -= deed[5]
+				"brought":
+					made -= deed[4]
 				"dead":
 					made -= deed[4] + deed[5]
 				"struck":
@@ -645,7 +771,7 @@ func _histories() -> void:
 		_is("whoever set out had heard of a gain, or nobody was abroad", game.unasked == 0)
 		_is("the same seed plays the same", game.history == again.history and game.hoard == again.hoard and game.books == again.books)
 	_is("every planet has been raided", raided.size() == 12)
-	for what: String in ["raid", "beaten", "paid", "struck", "settled", "given", "shared", "home", "dead"]:
+	for what: String in ["raid", "beaten", "paid", "struck", "settled", "given", "shared", "brought", "home", "dead"]:
 		_is("there has been: " + what, whats.has(what))
 	_is("and some have come home by a stop", stops > 0)
 

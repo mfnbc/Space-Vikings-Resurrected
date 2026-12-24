@@ -1,12 +1,13 @@
-extends "res://tests/court_talk.gd"
-## A person at a terminal lives a raider's life (scripts/core/life.gd): out from home to raid, land on a planet and a seat at
-## its court, perhaps its rule. Reads a line at a time, so it can be driven by a pipe; "q" or the end of the input quits.
+extends "res://tests/talk.gd"
+## A person at a terminal lives a raider's life (scripts/core/life.gd): out from home to raid, and to land of his own on a
+## planet and the people he brings there. Reads a line at a time, so it can be driven by a pipe; "q" or the end of the input quits.
 ## All money is in hundredths of what the best land brings in a season.
 ##
 ##   godot --headless --no-header --path . res://tests/life_play.tscn
 ##   printf '1\n1\nb\nr 1\nh\nq\n' | godot --headless --no-header --path . res://tests/life_play.tscn
 
 const Career = preload("res://scripts/core/career.gd")
+const Land = preload("res://scripts/core/land.gd")
 const Life = preload("res://scripts/core/life.gd")
 const Measures = preload("res://tests/career_measures.gd")
 const Voyages = preload("res://scripts/core/voyages.gd")
@@ -25,7 +26,7 @@ const LEARNT := {
    up to %.0f light-years, and burns 1 fuel a light-year. Abroad your loot first
    fills the tank. A planet is out of reach if you could not come home from it
    on that." % [Voyages.JUMPS, Voyages.LONGEST_JUMP],
-	"crew": "A season in space takes %.0f%% of your crew's fitness. A season at home or
+	"crew": "A season in space takes %.1f%% of your crew's fitness. A season at home or
    on land of your own gives back %.0f%% of what is missing, but never all.
    At home you pay for fuel, then for new men. Nobody lends: without the fuel
    to go out and come back your band breaks up." % [100.0 * Career.WEAR, 100.0 * Career.MEND],
@@ -36,26 +37,19 @@ const LEARNT := {
    crew or more and may be wiped out, the more surely the fewer and the less
    fit you are." % [100.0 * Career.TAKE, 100.0 * Career.SLIP],
 	"pays": "It pays you each time you come, until it finds something cheaper.",
-	"holding": "Land brings in what it is worth each season. Raids on it cost you %.0f%% of
-   that season." % [100.0 * Career.HARM],
-	"court": "Four hold the country round here and share what it brings in. One rules and
-   splits it. Your crew is your force. Those he pays grow, others shrink. To
-   leave your land and roam again, type leave at any question.",
-	"rule": "Now you split the money.",
+	"holding": "What land yields follows from the people on it, up to what it can feed. You
+   come with your crew, %.0f%% of what the best land feeds. Raids cost you %.0f%% of a
+   season." % [100.0 * Career.CREW, 100.0 * Career.HARM],
+	"bring": "People come for money: %.0f for each 10 more that your land yields a season, their
+   keep until the harvest in it. By themselves they grow by %.1f%% a season at most." % [1000.0 * Career.PEOPLE_PRICE, 100.0 * Career.GROWTH],
 }
 const TOLD := {"raid": "raid %d", "beaten": "beaten off", "paid": "paid %d", "settled": "settled", "given": "given land", "shared": "given land",
-	"struck": "raided back", "dead": "wiped out", "left": "left land", "rule": "rules", "fell": "lost the rule", "failed": "challenged"}
-const CHRONICLE := {
-	"rule": "takes the rule of its country on %s.",
-	"fell": "loses the rule of its country on %s.",
-	"failed": "challenges the ruler of its country on %s and is beaten.",
-}
-
+	"struck": "raided back", "dead": "wiped out", "left": "left land", "brought": "brought people"}
 var _band := Career.NOBODY  # his
 var _places := Career.voyages.names
+var _spent := 0.0  # on people this season
 var _crew := 1.0  # before his raid
 var _told := 0  # deeds told of so far
-var _held := Career.NOBODY  # who ruled when this season's court met, if it did
 
 
 func _ready() -> void:
@@ -71,34 +65,26 @@ out as you do, the more of them the more loot is brought home. q quits." % [Care
 ## A whole life from season `starts` on, or up to where he quits, then the standing and his chronicle.
 func live(from_seed: int, starts: int = 0) -> Life:
 	_texts.merge(LEARNT)
-	_names = ["Orm", "Rolf", "Sten", "Tove"]
-	_purses = false
 	var life := Life.new(from_seed, starts)
 	var game := life.game
 	var you := life.you
 	_band = you
 	while not _left and not life.over():
 		_say("\nSEASON %d, your %d of %d. %s; crew %.0f%%, fit %.0f%%, fuel %.0f, loot %.0f, money %.0f." % [game.season + 1, game.age(you) + 1, Career.LIFE,
-			"At home" if game.place[you] == Career.HOME else "%s %s" % ["Ruling" if life.rules() else "On", _places[game.place[you]]],
+			"At home" if game.place[you] == Career.HOME else "On %s" % _places[game.place[you]],
 			100.0 * game.force[you], 100.0 * game.fit[you], game.fuel[you], 100.0 * game.loot[you], 100.0 * game.hoard[you]])
 		_explain("money")
-		var before := game.hoard[you]
+		var before := game.hoard[you] + game.loot[you]
+		_spent = 0.0
 		var since := game.history.size()
-		_was_asked = false
-		_held = Career.NOBODY
-		_way_out = "leave" if life.court != null else ""
 		life.play_season(self)
 		for deed in game.history.slice(since):
 			if deed[2] == life.you and deed[1] in ["left", "dead"]:
 				_say("  Your band %s" % (Measures.STRANDED if deed[1] == "dead" and deed[3] == Career.HOME else Measures.sentence(deed, Measures.TELLING)))
 		if not game.alive(life.you):
 			_say("  Your life as a raider is over.")
-		elif _held != Career.NOBODY:
-			_tell(_held)
-			_say("  The season brought you %.0f." % (100.0 * (game.hoard[you] - before)))
-			if life.rules() and _held != life.seat:
-				_say("  You rule the country round you.")
-				_explain("rule")
+		elif game.land[you] != Career.NOBODY:
+			_say("  The season brought you %.0f." % (100.0 * (game.hoard[you] + game.loot[you] - before + _spent)))
 	_left = false
 	_say("\nAFTER SEASON %d" % game.season)
 	var lines := []
@@ -108,8 +94,6 @@ func live(from_seed: int, starts: int = 0) -> Life:
 			lines.append([last[4], called(band), "dead in season %d" % (last[0] + 1)])
 			continue
 		var state := "without land" if game.land[band] == Career.NOBODY else "with land on %s" % _places[game.place[band]]
-		if band == life.you and life.rules():
-			state = "ruling on %s" % _places[game.place[band]]
 		lines.append([game.hoard[band] + game.loot[band], called(band), state])
 	lines.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for i in lines.size():
@@ -117,7 +101,7 @@ func live(from_seed: int, starts: int = 0) -> Life:
 			_say("  %3d %-12s %5.0f money, %s" % [i + 1, lines[i][1], 100.0 * lines[i][0], lines[i][2]])
 	_say("  %d bands have set out in all, and %d are living." % [lines.size(), game.out.size()])
 	_say("\nYOUR BAND'S CHRONICLE")
-	Measures.tell(game, life.you, Measures.TELLING.merged(CHRONICLE), _say)
+	Measures.tell(game, life.you, Measures.TELLING, _say)
 	return life
 
 
@@ -175,7 +159,6 @@ func _choice(question: String, letters: String, usual: String, counted: String =
 ## His season while he roams.
 func turn(life: Life) -> void:
 	var game := life.game
-	_going = false
 	_say(chart(life))
 	_explain("chart")
 	var here := game.place[life.you]
@@ -214,40 +197,66 @@ func _arrive(life: Life) -> void:
 	_explain("places")
 	_explain("raid")
 	_explain("holding")
-	_act(life, sites, true)
+	_act(life, sites)
+	_bring(life)
 
 
-func _act(life: Life, sites: Array, may_settle: bool) -> void:
-	while not _left and not _going and not sites.is_empty():
-		var said := _choice("  r raid%s, each with the number of a place, as r 1; n nothing" % (", l live there" if may_settle else ""),
-			"rln" if may_settle else "rn", "n", "rl")
+func _act(life: Life, sites: Array) -> void:
+	var landed := life.game.land[life.you] != Career.NOBODY
+	while not _left:
+		var said := _choice("  r raid, l live there, each with the number of a place, as r 1;%s n nothing" % (" x leave your land;" if landed else ""),
+			"rlxn" if landed else "rln", "n", "rl")
 		if said[0] in ["n", ""]:
 			return
+		if said[0] == "x":
+			return life.leave()
 		var site: Array = sites[said[1] - 1] if said[1] in range(1, sites.size() + 1) else []
-		if site.is_empty() or (site[Career.HOLDER] == Career.EMPTY) != (said[0] == "l"):
+		if site.is_empty() or (site[Land.HOLDER] == Land.EMPTY) != (said[0] == "l"):
 			_say("  You can raid where somebody lives, and live where nobody does.")
 		elif said[0] == "l":
 			life.settle(site)
-			_say("  You have land on %s, worth %d a season." % [_places[site[Career.PLANET]], roundi(100.0 * site[Career.LIVING])])
+			_say("  You have land on %s. It yields %s." % [_places[site[Land.PLANET]], _yield_of(site)])
 			return
 		else:
 			return _raid(life, site)
 
 
+## What he spends on people for his land, if he has any and there is room.
+func _bring(life: Life) -> void:
+	var game := life.game
+	if game.land[life.you] == Career.NOBODY or game.hoard[life.you] < 0.005 or life.holding()[Land.PEOPLE] > 0.999:
+		return
+	_explain("bring")
+	var money := game.hoard[life.you]
+	var full := ceili(100.0 * game.price * (life.holding()[Land.LIVING] - Land.yields(life.holding())))
+	life.bring(_ask("  Spend how much of your %d on people? %d fill your land" % [roundi(100.0 * money), full], 0, 99999, 0) / 100.0)
+	_spent = money - game.hoard[life.you]
+	if _spent > 0.0:
+		_say("  Your land now yields %s." % _yield_of(life.holding()))
+
+
+func _yield_of(site: Array) -> String:
+	return "%d a season, %d at most" % [roundi(100.0 * Land.yields(site)), roundi(100.0 * site[Land.LIVING])]
+
+
+## The holdings by what they yield now, then the empty places by what they could.
 func _sites(life: Life) -> Array:
 	var sites := life.game.known(life.you)
-	sites.sort_custom(func(a: Array, b: Array) -> bool: return a[Career.LIVING] > b[Career.LIVING])
-	var most := func(empty: bool) -> Array: return sites.filter(func(site: Array) -> bool: return (site[Career.HOLDER] == Career.EMPTY) == empty).slice(0, SHOWN)
-	return most.call(false) + most.call(true)
+	var held := sites.filter(func(site: Array) -> bool: return site[Land.HOLDER] != Land.EMPTY)
+	var empty := sites.filter(func(site: Array) -> bool: return site[Land.HOLDER] == Land.EMPTY)
+	held.sort_custom(func(a: Array, b: Array) -> bool: return Land.yields(a) > Land.yields(b))
+	empty.sort_custom(func(a: Array, b: Array) -> bool: return a[Land.LIVING] > b[Land.LIVING])
+	return held.slice(0, SHOWN) + empty.slice(0, SHOWN)
 
 
 ## A line for each of `sites`: what it is worth and who lives there.
 func places(life: Life, sites: Array) -> String:
-	var lines := PackedStringArray(["  place  worth  who lives there"])
+	var lines := PackedStringArray(["  place  yields  at most  who lives there"])
 	for i in sites.size():
-		var holder: int = sites[i][Career.HOLDER]
-		lines.append("  %5d %6d  %s%s" % [i + 1, roundi(100.0 * sites[i][Career.LIVING]), "nobody" if holder == Career.EMPTY
-			else "settlers" if holder == Career.FOLK else called(holder), ", pays you" if life.game.payers[life.you].has(sites[i][Career.NUMBER]) else ""])
+		var holder: int = sites[i][Land.HOLDER]
+		lines.append("  %5d %7d %8d  %s%s" % [i + 1, roundi(100.0 * Land.yields(sites[i])), roundi(100.0 * sites[i][Land.LIVING]),
+			"nobody" if holder == Land.EMPTY
+			else "settlers" if holder == Land.FOLK else called(holder), ", pays you" if life.game.payers[life.you].has(sites[i][Land.NUMBER]) else ""])
 	return "\n".join(lines)
 
 
@@ -256,7 +265,7 @@ func _raid(life: Life, site: Array) -> void:
 	_told = life.game.history.size()
 	life.raid(site)
 	_tell_raid(life)
-	if life.game.alive(life.you) and life.game.payers[life.you].has(site[Career.NUMBER]):
+	if life.game.alive(life.you) and life.game.payers[life.you].has(site[Land.NUMBER]):
 		_say("  They will pay you to leave them alone.")
 		_explain("pays")
 
@@ -279,42 +288,31 @@ func _tell_raid(life: Life) -> void:
 
 
 ## Those he raided offer him land.
-func takes(life: Life, living: float) -> bool:
+func takes(life: Life, site: Array) -> bool:
 	_tell_raid(life)
-	return _ask("  They offer you land worth %d a season%s. Live there? 1 yes, 0 no" % [roundi(100.0 * living),
-		"" if life.game.land[life.you] == Career.NOBODY else ", yours is worth %d" % roundi(100.0 * life.holding()[Career.LIVING])], 0, 1, 0) == 1
+	var landed := life.game.land[life.you] != Career.NOBODY
+	return _ask("  They offer you land that yields %s, before your crew.%s Live there? 1 yes, 0 no" % [_yield_of(site),
+		" Yours yields %s." % _yield_of(life.holding()) if landed else ""], 0, 1, 0) == 1
 
 
 ## His season on his own land.
 func at_home(life: Life) -> void:
-	_going = false
 	var sites := _sites(life)
-	_say("  Your land on %s is worth %d a season." % [_places[life.game.place[life.you]], roundi(100.0 * life.holding()[Career.LIVING])])
+	_say("  Your land on %s yields %s." % [_places[life.game.place[life.you]], _yield_of(life.holding())])
 	_say(places(life, sites))
-	_act(life, sites, false)
-	if _going and not _left:
-		life.leave()
+	_act(life, sites)
+	if life.game.alive(life.you):
+		_bring(life)
 
 
 ## Band `band` has raided him: he does one of `choices`, each with its cost by what he may expect.
 func answers(life: Life, site: Array, band: int, choices: Array) -> Array:
-	var said := {"ignore": "bear it", "pay": "pay him each time", "strike": "raid him in turn", "find": "show him empty land worth %d",
-		"share": "give him land worth %d of yours"}
+	var said := {"ignore": "bear it", "pay": "pay him each time", "strike": "raid him in turn", "find": "show him empty land that can yield %d",
+		"share": "give him land that can yield %d of yours"}
 	_say("  %s has raided you, %d times by now. What each answer would cost you:" % [called(band), Life.Bots.visits(life.game, site, band)])
 	for i in choices.size():
 		var what: String = said[choices[i][1]]
 		if what.contains("%d"):
-			what = what % roundi(100.0 * (choices[i][2][Career.LIVING] if choices[i][1] == "find" else choices[i][2]))
+			what = what % roundi(100.0 * (choices[i][2][Land.LIVING] if choices[i][1] == "find" else choices[i][2]))
 		_say("  %d %-40s %5d" % [i + 1, what, roundi(100.0 * choices[i][0])])
 	return choices[_ask("  Your answer", 1, choices.size(), 1) - 1]
-
-
-## The season's money of his country, before its court meets.
-func at_court(life: Life, pot: float, _since: int) -> void:
-	_court = life.court
-	_you = life.seat
-	_held = _court.ruler
-	_worth = 100.0 * pot
-	_say("  Your land brought in %d. With that of the three others the court has %.0f to split." % [
-		roundi(100.0 * life.holding()[Career.LIVING] * maxf(1.0 - life.game.missed[life.you], 0.0)), _worth])
-	_explain("court")

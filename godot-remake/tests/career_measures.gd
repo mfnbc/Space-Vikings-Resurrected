@@ -4,32 +4,35 @@ extends RefCounted
 
 const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
+const Land = preload("res://scripts/core/land.gd")
 const Old = preload("res://tests/evolve_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
 const SHOWN: Array[int] = [0, 60, 120]
 const LAST := 2
-const BAND_NAMES: Array[String] = ["least", "raid", "feud", "winter"]
+const BAND_NAMES: Array[String] = ["least", "raid", "feud", "winter", "bring"]
 const GAMES := 20
 ## The last season in which a life that can be judged begins.
 const JUDGED := Career.SEASONS - Career.LIFE
 const DATES: Array[int] = [10, 20, 40, 100, 200]
-const COUNTED: Array[String] = ["new", "dead", "raid", "beaten", "paid", "struck", "settled", "given", "shared", "home"]
+const COUNTED: Array[String] = ["new", "dead", "raid", "beaten", "paid", "struck", "settled", "given", "shared", "brought", "home"]
 const TRIED: Array[String] = ["raid", "beaten"]
 ## Raids before a band settles, and the wear it is tried with, in parts of Career.WEAR.
 const BEFORE: Array[int] = [0, 1, 2, 3, 5, 8, 999]
 const WEARS: Array[float] = [0.0, 0.5, 1.0, 2.0]
 const FIRST := 5  ## seasons that are the first few
-const ALIKE := 240  ## lives for each figure of that table, shared out over the runs
+const GOOD := 0.5  ## who settles after so many raids wants land as good to him as empty land that can yield so much
+const ALIKE := 120  ## lives for each figure of that table, shared out over the runs
 
 const STRANDED := "cannot pay for the fuel to go out again, and breaks up."
 const TELLING := {
 	"raid": "raids a holding on %s and carries off %d.",
 	"beaten": "is caught raiding a holding on %s and loses a quarter of its crew or more.",
 	"paid": "is paid %d by a holding on %s to leave it alone.",
-	"settled": "settles empty land on %s, worth %d a season.",
-	"given": "is shown empty land on %s, worth %d a season, by those it raided, and settles there.",
-	"shared": "is given a part of a holding on %s, worth %d a season.",
+	"settled": "settles empty land on %s that can yield %d a season.",
+	"given": "is shown empty land on %s that can yield %d a season, by those it raided, and settles there.",
+	"shared": "is given a part of a holding on %s that can yield %d a season.",
+	"brought": "spends %d on bringing people to its land on %s.",
 	"struck": "is raided in turn at home on %s, and loses %d.",
 	"left": "leaves its land on %s.",
 	"dead": "is wiped out on %s.",
@@ -41,8 +44,8 @@ var _lives: Array[float] = []
 var _early: Array[float] = []
 
 
-## A band that tries `raids` raids and only then takes land, found or offered, by its style's dials. Or it `looks` on for as many
-## seasons without raiding, which shows what is due to the country it sees meanwhile.
+## A band that tries `raids` raids and only then takes land, found or offered, the first that is good enough, and lives there by its
+## style's dials. Or it `looks` on for as many seasons without raiding, which shows what is due to the country it sees meanwhile.
 class Counted:
 	extends RefCounted
 	var raids := 0
@@ -52,31 +55,35 @@ class Counted:
 	func _init(of: int, by: PackedFloat64Array, only_looks: bool = false) -> void:
 		raids = of
 		looks = only_looks
-		style = by
+		style = by.duplicate()
+		style[Bots.LEAST] = INF
+		style[Bots.FEUD] = 0.0
 
-	func least(game: Career, band: int) -> float:
-		var tried := game.age(band) if looks else game.deeds[band].filter(func(line: Array) -> bool: return line[Career.WHAT] in TRIED).size()
-		return style[Bots.LEAST] if tried >= raids else INF
+	func settles(game: Career, band: int) -> bool:
+		return (game.age(band) if looks else game.deeds[band].filter(func(line: Array) -> bool: return line[Career.WHAT] in TRIED).size()) >= raids
 
 	func act(game: Career, band: int, bands: Array) -> void:
+		if game.land[band] == Career.NOBODY:
+			if Bots.winters(game, band, style[Bots.WINTER]):
+				game.go_home(band)
+				return
+			game.visit(band, Bots.target(game, band, style))
+			var empty := Land.pick(game.known(band), true)
+			if takes(game, band, empty):
+				game.settle(band, empty, "settled")
+			elif not looks and not settles(game, band):
+				Bots.raid(game, band, Bots.prey(game, band), bands)
 		if game.land[band] != Career.NOBODY:
-			return
-		if Bots.winters(game, band, style[Bots.WINTER]):
-			game.go_home(band)
-			return
-		var wants := least(game, band)
-		game.visit(band, Bots.target(game, band, wants))
-		var empty := Career.pick(game.known(band), true)
-		if not empty.is_empty() and empty[Career.LIVING] >= wants:
-			game.settle(band, empty, "settled")
-		elif wants == INF and not looks:
-			Bots.raid(game, band, Bots.prey(game, band), bands)
+			game.bring(band, style[Bots.BRING] * game.hoard[band])
 
-	func takes(game: Career, band: int, living: float) -> bool:
-		return game.land[band] == Career.NOBODY and living >= least(game, band)
+	func takes(game: Career, band: int, site: Array) -> bool:
+		return not site.is_empty() and game.land[band] == Career.NOBODY and settles(game, band) and good(game, band, site, style[Bots.BRING])
 
 	func answers(_game: Career, _site: Array, _band: int, choices: Array) -> Array:
 		return choices[0]
+
+	static func good(game: Career, band: int, site: Array, spend: float) -> bool:
+		return Bots.own(game, band, site[Land.LIVING], site[Land.PEOPLE], spend) >= Bots.own(game, band, GOOD, 0.0, spend) - 1e-9
 
 
 func report(runs: Array[Dictionary]) -> void:
@@ -217,8 +224,8 @@ static func by_distance(at: PackedFloat64Array) -> Dictionary:
 
 ## Money by the raids a band tries before it takes land, one more among the evolved, in a season drawn for each life.
 func _before(evolved: Array) -> void:
-	print("\nRAIDS BEFORE SETTLING, by the wear of a season in space: money of a life in hundredths of a season's best living (standard error);")
-	print("in brackets what it had after %d seasons. The last line: a band that instead looks on so many seasons without raiding" % FIRST)
+	print("\nRAIDS BEFORE SETTLING, by the wear of a season in space: money of a life in hundredths of a season of the best land (standard error);")
+	print("in brackets what it earned in %d seasons, spent or not. The last line: a band that instead looks on so many seasons without raiding" % FIRST)
 	_runs = evolved
 	print("  %-9s" % "wear" + "".join(BEFORE.map(func(many: int) -> String: return "%-22s" % ("never" if many == BEFORE[-1] else str(many)))))
 	_runs = evolved
@@ -231,22 +238,24 @@ func _before(evolved: Array) -> void:
 func _row(called: String, wear: float, looks: bool) -> void:
 	var line := "  %-9s" % called
 	for many in BEFORE.slice(0, -1 if looks else BEFORE.size()):
-		one_more(many, wear, looks, ALIKE)
+		one_more(many, {"wear": wear}, looks, ALIKE)
 		line += "%-22s" % ("%.0f (%.0f) [%.0f]" % [Old.mean(_lives), Old.deviation(_lives) / sqrt(ALIKE), Old.mean(_early)])
 	print(line)
 
 
-## Leads `count` lives of such a band and leaves the money of each in _lives, and after FIRST seasons in _early.
-func one_more(many: int, wear: float, looks: bool, count: int) -> void:
+## Leads `count` lives of such a band in games with some `figures` changed. Leaves the money of each in _lives, and what it earned in FIRST
+## seasons in _early.
+func one_more(many: int, figures: Dictionary, looks: bool, count: int) -> void:
 	_lives.assign(Career._row(count, 0.0))
 	_early.assign(Career._row(count, 0.0))
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_one.bind(many, wear, looks), count, -1, true))
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_one.bind(many, figures, looks), count, -1, true))
 
 
-func _one(index: int, many: int, wear: float, looks: bool) -> void:
+func _one(index: int, many: int, figures: Dictionary, looks: bool) -> void:
 	var pool: Array = _runs[index % _runs.size()].bands[LAST]
 	var game := Career.new(hash([index, "before"]))
-	game.wear = wear
+	for figure: String in figures:
+		game.set(figure, figures[figure])
 	var bands := []
 	var starts := hash([index, "starts"]) % (JUDGED + 1)
 	while game.season < starts:
@@ -255,10 +264,17 @@ func _one(index: int, many: int, wear: float, looks: bool) -> void:
 	bands.append(Counted.new(many, mean_style(pool), looks))
 	while game.alive(band) and game.age(band) < Career.LIFE:
 		Bots.play_season(game, bands, pool)
-		if game.age(band) == FIRST:
-			_early[index] = 100.0 * game.score(band)
-	_early[index] = 100.0 * game.score(band) if game.age(band) < FIRST else _early[index]
+		if game.age(band) <= FIRST:
+			_early[index] = earned(game, band)
 	_lives[index] = 100.0 * game.score(band)
+
+
+## What a band has had so far, whether it has kept it or spent it on people.
+static func earned(game: Career, band: int) -> float:
+	var spent := 0.0
+	for deed: Array in game.deeds[band]:
+		spent += deed[4] if deed[1] == "brought" else 0.0
+	return 100.0 * (game.score(band) + spent)
 
 
 ## The life of the middle one of those who raided and then got land, by the season they got it.
@@ -286,7 +302,7 @@ func _game(evolved: Array, from_seed: int) -> Career:
 static func sentence(deed: Array, telling: Dictionary) -> String:
 	var words: Array = [Career.voyages.names[deed[3]]]
 	if telling[deed[1]].contains("%d"):
-		words.insert(0 if deed[1] == "paid" else 1, roundi(100 * deed[4]))
+		words.insert(0 if deed[1] in ["paid", "brought"] else 1, roundi(100 * deed[4]))
 	return telling[deed[1]] % words
 
 
