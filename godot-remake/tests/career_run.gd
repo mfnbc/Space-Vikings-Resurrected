@@ -96,15 +96,15 @@ func _scores(bands: Array, governors: Array, kind: String, dice: RandomNumberGen
 		# a list of whole shuffles seats every governor equally often
 		if posts.is_empty():
 			posts = Run.shuffled(GOVERNORS, dice)
-		var where := posts.slice(0, Career.PLANETS)
-		posts = posts.slice(Career.PLANETS)
+		var where := posts.slice(0, Career.planets)
+		posts = posts.slice(Career.planets)
 		var game := Bots.play(Measures.career_of(kind, dice.randi()), who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
 			where.map(func(i: int) -> PackedFloat64Array: return governors[i]), bands)
 		for band in mini(who.size(), game.force.size()):
 			if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
 				result[0][who[band]] += game.score(band)
 				lives[who[band]] += 1
-		for i in Career.PLANETS:
+		for i in Career.planets:
 			result[1][where[i]] += game.kept[i]
 	for i in BANDS:
 		result[0][i] /= maxi(lives[i], 1)

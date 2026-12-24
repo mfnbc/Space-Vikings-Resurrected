@@ -56,7 +56,7 @@ static func play_season(game: Career, bands: Array, governors: Array, pool: Arra
 	game.begin()
 	while bands.size() < game.force.size():
 		bands.append(pool[game.dice.randi_range(0, pool.size() - 1)])
-	for planet in Career.PLANETS:
+	for planet in Career.planets:
 		if game.holder[planet] != Career.NOBODY and not _granted(governors[planet], game, planet, game.holder[planet], game.share[planet]):
 			game.dismiss(planet)
 	var order := game.out.duplicate()
@@ -78,7 +78,7 @@ static func act(game: Career, band: int, bands: Array, governors: Array) -> void
 		if game.dice.randf() < style[BETRAY] * TURNS:
 			game.betray(band)
 		return
-	if game.place[band] != Career.HOME and (game.fuel[band] < BandRules.HOP_LY + Career.HOME_LY or game.force[band] < style[WINTER]):
+	if game.place[band] != Career.HOME and (reach(game, band).is_empty() or game.force[band] < style[WINTER]):
 		game.go_home(band)
 		return
 	var planet := target(game, band)
@@ -106,12 +106,16 @@ static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: 
 	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
 
 
-## Of two other planets drawn at random, the one where a raid promises more by what is known where he is.
+static func reach(game: Career, band: int) -> PackedInt32Array:
+	return Career.voyages.reach(game.place[band], game.fuel[band])
+
+
+## Of two planets within reach drawn at random, the one where a raid promises more by what is known where he is.
 static func target(game: Career, band: int) -> int:
-	var one := game.dice.randi_range(0, Career.PLANETS - 1)
-	var two := (one + game.dice.randi_range(1, Career.PLANETS - 1)) % Career.PLANETS
-	if one == game.place[band] or two == game.place[band]:
-		return two if one == game.place[band] else one
+	var near := reach(game, band)
+	var first := game.dice.randi_range(0, near.size() - 1)
+	var one := near[first]
+	var two := near[(first + game.dice.randi_range(mini(1, near.size() - 1), near.size() - 1)) % near.size()]
 	return one if game.hopes(band, one) >= game.hopes(band, two) else two
 
 
@@ -128,8 +132,9 @@ static func grants(style: PackedFloat64Array, game: Career, planet: int, band: i
 	var crew := game.force[band]
 	var known := game.opinion(planet, band)
 	var harm := known[0] * Career.chance(crew, 0.0)
+	var spared := Career.chance(1.0, 0.0) - Career.chance(1.0, crew)
 	for who: int in game.minds(planet):
 		if who != band:
-			harm += game.opinion(planet, who)[0] * (Career.chance(1.0, 0.0) - Career.chance(1.0, crew))
+			harm += game.opinion(planet, who)[0] * spared
 	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
-	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting / Career.PLANETS > part
+	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting / Career.planets > part

@@ -60,12 +60,12 @@ class Habit:
 		var here := game.place[life.you]
 		if dials.is_empty():
 			return
-		if here != Career.HOME and (not life.can_go() or game.force[life.you] < 0.5 or (dials[1] and game.loot[life.you] > 0.0)):
+		if here != Career.HOME and (life.reach().is_empty() or game.force[life.you] < 0.5 or (dials[1] and game.loot[life.you] > 0.0)):
 			life.go_home()
 			return
-		var best := 0 if here != 0 else 1
-		for to in Career.PLANETS:
-			if to != here and game.hopes(life.you, to) > game.hopes(life.you, best) + 1e-6:
+		var best := life.reach()[0]
+		for to in life.reach():
+			if game.hopes(life.you, to) > game.hopes(life.you, best) + 1e-6:
 				best = to
 		life.go(best)
 		var won := game.history.filter(func(deed: Array) -> bool: return deed[2] == life.you and deed[1] == "raid").size()
@@ -114,7 +114,7 @@ class Twin:
 
 	func turn(_life: Life) -> void:
 		var game := life.game
-		if game.place[life.you] != Career.HOME and (not life.can_go() or game.force[life.you] < style[Bots.WINTER]):
+		if game.place[life.you] != Career.HOME and (life.reach().is_empty() or game.force[life.you] < style[Bots.WINTER]):
 			life.go_home()
 			return
 		var to := Bots.target(game, life.you)

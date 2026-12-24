@@ -50,7 +50,7 @@ func _init(from_seed: int, starts: int = 0) -> void:
 	var run: Dictionary = runs[dice.randi_range(0, runs.size() - 1)]
 	for style: Array in run.bands:
 		pool.append(PackedFloat64Array(style))
-	for i in Career.PLANETS:
+	for i in Career.planets:
 		governors.append(PackedFloat64Array(run.governors[dice.randi_range(0, run.governors.size() - 1)]))
 	_styles = CourtBots.table(CourtBots.evolved(LAND), dice)
 	game = Career.new(from_seed)
@@ -128,13 +128,15 @@ func pays(_game: Career, at: int, band: int, ask: float) -> bool:
 
 # His moves while he roams: one of go, go_home or neither a season, then on a planet what he likes.
 
-func can_go() -> bool:
-	return game.place[you] == Career.HOME or game.fuel[you] >= Bots.BandRules.HOP_LY + Career.HOME_LY
+func reach() -> PackedInt32Array:
+	return Bots.reach(game, you)
 
 
-func go(to: int) -> void:
-	if to != game.place[you]:
+## Whether he is there now: he can go no farther than any band that means to come home.
+func go(to: int) -> bool:
+	if to in reach():
 		game.travel(you, to)
+	return to == game.place[you]
 
 
 func go_home() -> void:

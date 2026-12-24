@@ -14,7 +14,7 @@ const BAND_NAMES: Array[String] = ["take", "demand", "leave", "ask", "betray", "
 const GOVERNOR_NAMES: Array[String] = ["fear", "trust", "look", "give"]
 const CAUSES: Array[String] = ["beaten", "overrun", "struck", "home"]
 const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out", "killed on it"]
-const GAMES := 50
+const GAMES := 30
 ## The last season in which a life that can be judged begins.
 const JUDGED := Career.SEASONS - Career.LIFE
 ## Life by the season it began, up to the one before the next of these.
@@ -27,7 +27,7 @@ const DATES: Array[int] = [1, 3, 5, 7, 9, 11, 13, 15, 20, 25, 30, 40, 60, 100, 1
 const LAGS: Array[int] = [2, 5, 10, 15, 20, 25, 30, 40, 50]
 const HAPPENINGS := {"set out": "new", "die": "dead", "raids": "raid", "beaten": "beaten", "tributes": "paid", "grants": "land", "homes": "home"}
 ## Where a man is when an expedition comes back to the planet that asked for it.
-const WHEREABOUTS: Array[String] = ["there still", "next to it", "further off", "on his land", "at home", "dead"]
+const WHEREABOUTS: Array[String] = ["there still", "a voyage off", "further off", "on his land", "at home", "dead"]
 const BARS := " ▁▂▃▄▅▆▇█"
 ## The ways the number of bands is settled: as the game does, with home knowing at once whatever is known anywhere, and with four
 ## for good, where another replaces a dead one after LATE seasons.
@@ -145,7 +145,7 @@ func _watch(index: int) -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([index, 7])
 	for i in job.get("games", GAMES):
-		var governors := _draw(job.governors, Career.PLANETS, dice)
+		var governors := _draw(job.governors, Career.planets, dice)
 		for planet in job.get("barren", 0):
 			governors[planet] = governors[planet].duplicate()
 			governors[planet][Bots.GIVE] = -1.0
@@ -173,7 +173,7 @@ static func note(game: Career, told: Dictionary) -> void:
 	told.bands.append(game.out.size())
 	told.makes.append(Old.mean(Array(game.output)))
 	told.land.append(Array(game.holder).filter(func(band: int) -> bool: return band != Career.NOBODY).size())
-	for planet in Career.PLANETS:
+	for planet in Career.planets:
 		if game.holder[planet] != Career.NOBODY:
 			told.earned.append(game.share[planet] * game.output[planet])
 
@@ -183,6 +183,7 @@ static func note(game: Career, told: Dictionary) -> void:
 ## mean, and what the first did. "gains" is what the lines about land told, "earned" what land brought its protectors.
 static func world(game: Career, told: Dictionary) -> Dictionary:
 	told.merge({"overrun": 0, "hired": 0, "guarded": 0, "tried on guard": 0, "won on guard": 0, "tried on open": 0, "won on open": 0,
+		"raids at": Career._row(Career.planets, 0.0), "tributes at": Career._row(Career.planets, 0.0),
 		"kept": Old.mean(Array(game.kept)), "first": game.kept[0], "gains": 0.0, "grants told": 0})
 	for name: String in HAPPENINGS:
 		var row := PackedInt32Array()
@@ -199,6 +200,9 @@ static func world(game: Career, told: Dictionary) -> Dictionary:
 			var on := " on guard" if held.has(deed[3]) else " on open"
 			told["tried" + on] += 1
 			told["won" + on] += int(deed[1] == "raid")
+			told["raids at"][deed[3]] += 1.0
+		elif deed[1] == "paid":
+			told["tributes at"][deed[3]] += 1.0
 		elif deed[1] == "land":
 			held[deed[3]] = deed[2]
 			told.gains += Career._gain(deed)
@@ -243,8 +247,8 @@ static func _whereabouts(game: Career, band: int, from: int, season: int) -> Str
 		return "dead" if last[Career.WHAT] == "dead" else "at home"
 	if held:
 		return "on his land"
-	var steps := absi(last[Career.PLACE] - from)
-	return "there still" if steps == 0 else "next to it" if steps in [1, Career.PLANETS - 1] else "further off"
+	var to: int = last[Career.PLACE]
+	return "there still" if to == from else "a voyage off" if to in Career.voyages.near[from] else "further off"
 
 
 ## Adds how often a band was struck and did what brings expeditions, and the seasons it lived after the first of these, with land and without.
@@ -368,14 +372,14 @@ func _bars(row: Array, most: float) -> String:
 
 func _single(evolved: Array) -> void:
 	print("\nSINGLE GAMES of the evolved, a mark for two seasons: living bands (full at the most), what a planet makes (full at 1), land held")
-	print("(full at %d)" % Career.PLANETS)
+	print("(full at %d)" % Career.planets)
 	for from_seed in 2 * mini(evolved.size(), 6):
 		var told := {"bands": PackedInt32Array(), "makes": PackedFloat64Array(), "land": PackedInt32Array(), "earned": PackedFloat64Array()}
 		_game(evolved, from_seed, told)
 		var most: int = Array(told.bands).max()
 		print("  game %-2d bands %3d |%s|" % [from_seed, most, _bars(Array(told.bands), most)])
 		print("          makes     |%s|" % _bars(Array(told.makes), 1.0))
-		print("          land      |%s|" % _bars(Array(told.land), Career.PLANETS))
+		print("          land      |%s|" % _bars(Array(told.land), Career.planets))
 
 
 ## How far numbers a season apart by LAGS go together in one game, from season `from` on.
@@ -585,20 +589,22 @@ static func _add(tally: Dictionary, key: String, value: float) -> void:
 
 
 ## Adds to `tally` a sum and a count for what the places know at a season's end. "age": how old the newest known line about another
-## planet is, by the steps between them or at "home"; "late": how much older than the newest there is. Of the living bands, over
+## planet is, by whether it is one "voyage" away or "further", or at "home"; "late": how much older than the newest there is. Of the living bands, over
 ## all pairs of governors, "one fears": one does and the other does not, and "both"; "dead": the part of all he fears that is
-## dead men. By whether a planet's neighbours are ruined: how "late" its news is, what it makes, and the raids tried on it.
+## dead men. By whether the planets a voyage away are ruined: how "late" its news is, what it makes, and the raids tried on it.
+## By planet: what it "makes", whether it is "held", how "late" home's news of it is, and what it "knows" of the others.
 static func survey(game: Career, tally: Dictionary) -> void:
 	var feared := {}
-	for at in range(Career.HOME, Career.PLANETS):
+	for at in range(Career.HOME, Career.planets):
 		var late := 0.0
-		for planet in Career.PLANETS:
-			var steps := mini(absi(at - planet), Career.PLANETS - absi(at - planet))
+		for planet in Career.planets:
+			var where := "home" if at == Career.HOME else "voyage" if planet in Career.voyages.near[at] else "further"
 			var gap: int = game.ledgers[planet][-1][0] - game.newest(at, planet)[0]
 			if planet != at:
-				_add(tally, "age " + ("home" if at == Career.HOME else str(steps)), game.season - game.newest(at, planet)[0])
-				_add(tally, "late " + ("home" if at == Career.HOME else str(steps)), gap)
-				late += float(gap) / (Career.PLANETS - 1)
+				_add(tally, "age " + where, game.season - game.newest(at, planet)[0])
+				_add(tally, "late " + where, gap)
+				_add(tally, "%s %d" % ["late" if at == Career.HOME else "knows", planet if at == Career.HOME else at], gap)
+				late += float(gap) / (Career.planets - 1)
 		if at == Career.HOME:
 			continue
 		var alive := 0.0
@@ -614,7 +620,9 @@ static func survey(game: Career, tally: Dictionary) -> void:
 		if all > 1e-9:
 			_add(tally, "dead", 1.0 - alive / all)
 		_add(tally, "names feared", names)
-		var near := " ruined" if game.output[(at + 1) % Career.PLANETS] + game.output[at - 1] < 2.0 * RUINED else " whole"
+		_add(tally, "makes %d" % at, game.output[at])
+		_add(tally, "held %d" % at, float(game.holder[at] != Career.NOBODY))
+		var near := " ruined" if Old.mean(Array(Career.voyages.near[at]).map(func(planet: int) -> float: return game.output[planet])) < RUINED else " whole"
 		_add(tally, "late" + near, late)
 		_add(tally, "makes" + near, game.output[at])
 		tally["now %d" % at] = near
@@ -624,31 +632,53 @@ static func survey(game: Career, tally: Dictionary) -> void:
 			break
 		if deed[1] in ["raid", "beaten"] and game.season > 1:
 			_add(tally, "raids" + tally["then %d" % deed[3]], 1.0)
-	for planet in Career.PLANETS:
+	for planet in Career.planets:
 		if game.season > 1:
 			_add(tally, "seasons" + tally["then %d" % planet], 1.0)
 		tally["then %d" % planet] = tally["now %d" % planet]
 	for who in game.out:
-		var pairs := Career.PLANETS * (Career.PLANETS - 1) / 2.0
+		var pairs := Career.planets * (Career.planets - 1) / 2.0
 		var by: int = feared.get(who, 0)
-		_add(tally, "one fears", by * (Career.PLANETS - by) / pairs)
+		_add(tally, "one fears", by * (Career.planets - by) / pairs)
 		_add(tally, "both", by * (by - 1) / 2.0 / pairs)
 
 
 func _books(evolved: Array) -> void:
 	print("\nBOOKS of the evolved at each season's end. Seasons between the newest line a place has about another planet and now (age),")
-	print("and between it and the newest there is (late), by steps round the ring and for home. A governor fears a band above %.1f" % FEARS)
+	print("and between it and the newest there is (late), by whether it is one voyage away, and for home. A governor fears a band above %.1f" % FEARS)
 	var jobs := _do(evolved.map(func(run: Dictionary) -> Dictionary:
 		return _job(run).merged({"tally": {}})))
 	tell_books(jobs.map(func(job: Dictionary) -> Dictionary: return job.tally))
+	_worlds(jobs)
+
+
+## What becomes of each planet, by its way home.
+func _worlds(jobs: Array) -> void:
+	print("\nWORLDS: light-years and voyages' stops on the way home, planets a voyage away; raids tried and tributes in 100 seasons; share of seasons")
+	print("with a protector; what it makes; how much older than the newest home's news of it is, and its of the others")
+	for planet in Career.planets:
+		var stops := 0
+		var at := Career.voyages.homeward[planet]
+		while at != Career.HOME:
+			stops += 1
+			at = Career.voyages.homeward[at]
+		var line := "  %-16s %5.1f %d %2d" % [Career.voyages.names[planet], Career.voyages.home_ly[planet], stops, Career.voyages.near[planet].size()]
+		for what: String in ["raids", "tributes"]:
+			line += "  %-11s" % _told(jobs.map(func(job: Dictionary) -> float: return 100.0 * Old.mean(job.worlds.map(
+				func(world: Dictionary) -> int: return world[what + " at"][planet])) / Career.SEASONS), "%.1f")
+		for what: String in ["held", "makes", "late", "knows"]:
+			line += "  %-11s" % _told(jobs.map(func(job: Dictionary) -> float:
+				var sum: Array = job.tally["%s %d" % [what, planet]]
+				return sum[0] / sum[1]), "%.2f" if what in ["held", "makes"] else "%.1f")
+		print(line)
 
 
 func tell_books(tallies: Array) -> void:
 	var shown := func(key: String, form: String = "%.2f") -> String: return _told(tallies.map(func(tally: Dictionary) -> float:
 		return tally[key][0] / tally[key][1] if tally.has(key) else 0.0), form)
-	print("  %-6s" % "" + "".join(["1 step", "2 steps", "3 steps", "home"].map(func(name: String) -> String: return " %-12s" % name)))
+	print("  %-6s" % "" + "".join(["one voyage", "further", "home"].map(func(name: String) -> String: return " %-12s" % name)))
 	for what: String in ["age", "late"]:
-		print("  %-6s" % what + "".join(["1", "2", "3", "home"].map(func(where: String) -> String: return " %-12s" % shown.call(what + " " + where, "%.1f"))))
+		print("  %-6s" % what + "".join(["voyage", "further", "home"].map(func(where: String) -> String: return " %-12s" % shown.call(what + " " + where, "%.1f"))))
 	print("  of a living band one of two governors fears it and the other not %s, both do %s" % [shown.call("one fears"), shown.call("both")])
 	print("  of what a governor fears %s is dead men; he fears %s names" % [shown.call("dead"), shown.call("names feared", "%.1f")])
 	for near: String in [" ruined", " whole"]:
@@ -658,15 +688,15 @@ func tell_books(tallies: Array) -> void:
 
 
 ## Raids on planets with a protector and without, and whether planets are better off for having one: the evolved as they are,
-## with one planet that gives nobody land, and with six.
+## with one planet that gives nobody land, and with all.
 func _guards(evolved: Array) -> void:
 	print("\nGUARDS: raids tried in 100 seasons of a planet and the share won, with a protector and without; what befell protectors, a game")
 	var jobs: Array[Dictionary] = []
 	var rate := func(over: Callable) -> String: return _told(jobs.map(func(job: Dictionary) -> float: return over.call(func(key: String) -> float:
 		return Old.mean(_of(job.worlds, key)))))
-	var all := float(Career.PLANETS * Career.SEASONS)
+	var all := float(Career.planets * Career.SEASONS)
 	var kept := []
-	for barren: int in [0, 1, Career.PLANETS]:
+	for barren: int in [0, 1, Career.planets]:
 		# in place, as `rate` holds this very list
 		jobs.assign(_do(evolved.map(func(run: Dictionary) -> Dictionary:
 			return _job(run).merged({"barren": barren}))))
@@ -736,7 +766,6 @@ func _again(jobs: Array, when: bool) -> String:
 
 
 const STRANDED := "cannot pay for the fuel to go out again, and breaks up."
-const PLACES: Array[String] = ["Aldby", "Brannoch", "Corrie", "Dunmore", "Elsing", "Farrow"]
 const TELLING := {
 	"raid": "raids %s and destroys or carries off %d%% of a season's output.",
 	"beaten": "is beaten off at %s and loses a quarter of its crew.",
@@ -775,7 +804,7 @@ func _game(evolved: Array, from_seed: int, told: Dictionary = {}) -> Career:
 	dice.seed = from_seed
 	var game := Career.new(from_seed)
 	var bands := []
-	var governors := _draw(run.governors[LAST], Career.PLANETS, dice)
+	var governors := _draw(run.governors[LAST], Career.planets, dice)
 	while game.season < Career.SEASONS:
 		Bots.play_season(game, bands, governors, run.bands[LAST])
 		if not told.is_empty():
@@ -784,7 +813,7 @@ func _game(evolved: Array, from_seed: int, told: Dictionary = {}) -> Career:
 
 
 static func sentence(deed: Array, telling: Dictionary) -> String:
-	var words: Array = [PLACES[deed[3]]]
+	var words: Array = [Career.voyages.names[deed[3]]]
 	if telling[deed[1]].contains("%d"):
 		words.insert(0 if deed[1] == "paid" else 1, roundi(100 * deed[4]))
 	return telling[deed[1]] % words
@@ -810,5 +839,5 @@ static func tell(game: Career, band: int, telling: Dictionary, say: Callable) ->
 		if what == "dead":
 			say.call("  It had put by %.2f seasons of a planet's output, and %.2f was lost with it." % [deed[4], deed[5]])
 			return
-	var ending := "holding land on %s" % PLACES[game.land[band]] if game.land[band] != Career.NOBODY else "without land"
+	var ending := "holding land on %s" % Career.voyages.names[game.land[band]] if game.land[band] != Career.NOBODY else "without land"
 	say.call("  After %d seasons it is %s, and worth %.2f seasons of a planet's output." % [game.season, ending, game.score(band)])

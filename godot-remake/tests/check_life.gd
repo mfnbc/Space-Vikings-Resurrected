@@ -47,16 +47,18 @@ class Scripted:
 		_now += 1
 		most = maxi(most, _now)
 		var draw := dice.randi_range(0, 9)
+		if _part == 1 and dice.randf() < 0.1:
+			return "turn"
 		if draw < 3:
 			return ""
 		if asked.begins_with("Go where"):
-			return "h" if draw > 7 or asked.contains("no fuel") else "abcdef"[dice.randi_range(0, 5)]
+			return "h" if draw > 7 or asked.contains("no fuel") else LETTERS[dice.randi_range(0, Career.planets - 1)]
 		if asked.begins_with("  r raid"):
 			return ["r", "r 18", "r 60", "t 10", "t 30", "l 10", "l 5"][draw - 3]
 		if asked.begins_with("Split"):
 			return "%d %d 5" % [draw, 4 * draw]
 		if asked.begins_with("Challenge"):
-			return "turn" if draw == 9 and dice.randf() < 0.3 else str(3 * draw)
+			return str(3 * draw)
 		return str(draw % 3)
 
 	func turn(life: Life) -> void:
@@ -74,6 +76,7 @@ var _checked := 0
 
 
 func _ready() -> void:
+	_refused()
 	_seats()
 	_sent_away()
 	_overrun()
@@ -103,7 +106,7 @@ func _chart_is_blind(play: Play, life: Life) -> void:
 	var other := 1 if life.you == 0 else 0
 	var before := play.chart(life)
 	var output := game.output.duplicate()
-	for planet in Career.PLANETS:
+	for planet in Career.planets:
 		if planet != game.place[life.you]:
 			game.output[planet] = 0.123
 			game.write("raid", other, planet, 0.77)
@@ -111,7 +114,7 @@ func _chart_is_blind(play: Play, life: Life) -> void:
 		_is("a row fits: " + line, line.length() <= Play.WIDE)
 	_is("the chart shows only what ships have brought", play.chart(life) == before)
 	game.output = output
-	for planet in Career.PLANETS:
+	for planet in Career.planets:
 		if planet != game.place[life.you]:
 			game.ledgers[planet].pop_back()
 			game.books[planet][planet] -= 1
@@ -160,6 +163,20 @@ func _seats() -> void:
 	life.raid(0.18)
 	_near("18 is 18", life.game.history[-1][4], 0.18, 1e-8)
 	_is("and brings nobody", life.game.hunts.is_empty())
+
+
+## He sails no farther than a band may, and comes home by way of a stop: GJ 3323 (9) is two voyages from Sol, by Luyten's Star (4).
+func _refused() -> void:
+	var life := _alone(3)
+	_is("there is no such voyage", not life.go(9) and life.game.place[life.you] == Career.HOME and life.game.fuel[life.you] == Career.TANK)
+	_is("this one there is", life.go(1) and life.game.place[life.you] == 1)
+	_is("not back from there", not life.go(9) and life.game.place[life.you] == 1)
+	life.game.place[life.you] = 9
+	life.game.fuel[life.you] = 32.0
+	life.go_home()
+	_is("half way", life.game.place[life.you] == 4)
+	life.go_home()
+	_is("home", life.game.place[life.you] == Career.HOME)
 
 
 ## A governor who gives nothing keeps nobody: the person is out before he acts, his seat with his land, and roams that season.
@@ -342,12 +359,12 @@ func _lead(from_seed: int) -> Scripted:
 func _money(life: Life) -> void:
 	var game := life.game
 	var made := 0.0
-	var output := Career._row(Career.PLANETS, 1.0)
+	var output := Career._row(Career.planets, 1.0)
 	var by := range(game.season).map(func(_season: int) -> Array: return [])
 	for deed in game.history:
 		by[deed[0]].append(deed)
 	for season in game.season:
-		for planet in Career.PLANETS:
+		for planet in Career.planets:
 			output[planet] += 0.05 * (1.0 - output[planet])
 		for deed: Array in by[season]:
 			if deed[1] in ["raid", "betrayal"]:

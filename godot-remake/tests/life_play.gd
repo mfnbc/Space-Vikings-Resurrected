@@ -11,18 +11,20 @@ const Career = preload("res://scripts/core/career.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
 const Life = preload("res://scripts/core/life.gd")
 const Measures = preload("res://tests/career_measures.gd")
+const Voyages = preload("res://scripts/core/voyages.gd")
 
 ## The bands in the order they set out, over and over, with a number from the second time on.
 const BANDS: Array[String] = ["Gorm", "Ivar", "Knut", "Egil", "Hrolf", "Toke", "Sigurd", "Ulf", "Asger", "Bjorn", "Halfdan", "Frode",
 	"Ragnar", "Skuli", "Orvar", "Hemming", "Palnir", "Styrbjorn"]
-const PLACES := Measures.PLACES
-const LETTERS := "abcdef"
+const LETTERS := "abcdefgijklmnoprtuvwxyz"  ## of the planets; h, q and s are taken
 const RICHEST := 10  ## told of at the end
 const STEALTHY := 18  ## the most that brings no expedition
 const LEARNT := {
 	"money": "Money is in hundredths of what a full planet makes in a season.",
 	"chart": "The chart is your ship's book: what the ships that came here had read, not
-   what is so today, and how old the last entry is.",
+   what is so today, and how old the last entry is. A voyage is up to %d jumps of
+   up to %.0f light-years, and burns 1 fuel a light-year. Only home sells fuel, so
+   a planet you could not come home from is out of reach." % [Voyages.JUMPS, Voyages.LONGEST_JUMP],
 	"crew": "Abroad 1/20 of your crew leaves each season. At home you pay for fuel,
    then for crew. Nobody lends: without the fuel to go out and come back your
    band breaks up.",
@@ -45,8 +47,8 @@ const LEARNT := {
 	"rule": "Raiders now deal with you. Tribute you pay comes off what you split.",
 	"post": "One band guards a planet. If he gets the post, your land share ends.",
 }
-const TOLD := {"raid": "raided for %d", "beaten": "beaten off", "paid": "took %d tribute", "land": "given land", "turned": "turned on it",
-	"betrayal": "sacked it for %d", "dismissed": "sent away", "dead": "wiped out", "left": "left it", "rule": "took the rule"}
+const TOLD := {"raid": "raid %d", "beaten": "beaten off", "paid": "tribute %d", "land": "given land", "turned": "turned", "betrayal": "sack %d",
+	"dismissed": "sent away", "dead": "wiped out", "left": "left it", "rule": "rules it"}
 const CHRONICLE := {
 	"rule": "takes the rule of %s.",
 	"fell": "loses the rule of %s.",
@@ -55,14 +57,15 @@ const CHRONICLE := {
 }
 
 var _band := Career.NOBODY  # his
+var _places := Career.voyages.names
 var _held := Career.NOBODY  # who ruled when this season's court met, if it did
 
 
 func _ready() -> void:
 	_say("A RAIDER'S LIFE: %d seasons at most. Home is friendly but crowded, you are bold.
-You have a full crew, a full tank and no money. Six far planets lie on a ring,
-a to f. In season 1 nobody has raided them yet. Others set out as you do, the
-more of them the more gain is heard of at home. q quits." % Career.LIFE)
+You have a full crew, a full tank and no money. Home is Sol, and ships can sail
+to planets of %d other stars. In season 1 nobody has raided them yet. Others set
+out as you do, the more of them the more gain is heard of at home. q quits." % [Career.LIFE, Career.planets])
 	var from_seed := _ask("Seed, a whole number", 0, 999999999, 1)
 	live(from_seed, _ask("In which season do you set out, 1 to %d" % Career.SEASONS, 1, Career.SEASONS, 1) - 1)
 	get_tree().quit()
@@ -78,9 +81,9 @@ func live(from_seed: int, starts: int = 0) -> Life:
 	var you := life.you
 	_band = you
 	while not _left and not life.over():
-		_say("\nSEASON %d, your %d of %d. %s; crew %.0f%%, fuel %.0f of %.0f, loot %.0f, money %.0f." % [game.season + 1, game.age(you) + 1, Career.LIFE,
-			"At home" if game.place[you] == Career.HOME else "%s %s" % ["Ruling" if life.rules() else "On", PLACES[game.place[you]]],
-			100.0 * game.force[you], game.fuel[you], Career.TANK, 100.0 * game.loot[you], 100.0 * game.hoard[you]])
+		_say("\nSEASON %d, your %d of %d. %s; crew %.0f%%, fuel %.0f, loot %.0f, money %.0f." % [game.season + 1, game.age(you) + 1, Career.LIFE,
+			"At home" if game.place[you] == Career.HOME else "%s %s" % ["Ruling" if life.rules() else "On", _places[game.place[you]]],
+			100.0 * game.force[you], game.fuel[you], 100.0 * game.loot[you], 100.0 * game.hoard[you]])
 		_explain("money")
 		var before := game.hoard[you]
 		var since := game.history.size()
@@ -102,7 +105,7 @@ func live(from_seed: int, starts: int = 0) -> Life:
 			_tell(_held)
 			_say("  The season brought you %.0f." % (100.0 * (game.hoard[you] - before)))
 			if life.rules() and _held != life.seat:
-				_say("  You rule %s." % PLACES[life.planet])
+				_say("  You rule %s." % _places[life.planet])
 				_explain("rule")
 	_left = false
 	_say("\nAFTER SEASON %d" % game.season)
@@ -112,9 +115,9 @@ func live(from_seed: int, starts: int = 0) -> Life:
 			var last: Array = game.deeds[band][-1]
 			lines.append([last[4], called(band), "dead in season %d" % (last[0] + 1)])
 			continue
-		var state := "without land" if game.land[band] == Career.NOBODY else "with land on %s" % PLACES[game.land[band]]
+		var state := "without land" if game.land[band] == Career.NOBODY else "with land on %s" % _places[game.land[band]]
 		if band == life.you and life.court != null:
-			state = "%s %s" % ["ruler of" if life.rules() else "at the court of", PLACES[life.planet]]
+			state = "%s %s" % ["ruler of" if life.rules() else "at the court of", _places[life.planet]]
 		lines.append([game.hoard[band] + game.loot[band], called(band), state])
 	lines.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for i in lines.size():
@@ -131,12 +134,16 @@ func called(who: int) -> String:
 	return "you" if who == _band else BANDS[who % BANDS.size()] + (" %d" % (who / BANDS.size() + 1) if who >= BANDS.size() else "")
 
 
-## What his ship's book says of each planet, which is what is known where he is, and how old that is.
+## The planets he can go to, how far they are, and what his ship's book says of each, which is what is known where he is, and how
+## old that is.
 func chart(life: Life) -> String:
 	var game := life.game
 	var at := game.place[life.you]
-	var lines := PackedStringArray(["  planet    makes  guarded by    last heard there, and in what season  news age"])
-	for planet in Career.PLANETS:
+	var lines := PackedStringArray([" planet, light-years, jumps makes guarded by   news age, last heard and season"])
+	var near := life.reach()
+	for planet in Career.planets:
+		if planet not in near and planet != at:
+			continue
 		var known := game.newest(at, planet)
 		var told := game.ledgers[planet].slice(0, game.books[at][planet]).filter(func(deed: Array) -> bool: return deed[1] in TOLD)
 		var last := "nothing"
@@ -145,8 +152,12 @@ func chart(life: Life) -> String:
 			var what: String = TOLD[deed[1]]
 			last = "%s %s, %d" % [called(deed[2]), what % roundi(100.0 * deed[4]) if what.contains("%d") else what, deed[0] + 1]
 		var age: int = game.season - known[Career.SEASON]
-		lines.append("  %s %-8s  ~%-3d  %-12s  %-36s  %d" % [LETTERS[planet], PLACES[planet], snappedi(100.0 * known[Career.MAKES], 10),
-			"-" if known[Career.GUARD_NAME] == Career.NOBODY else called(known[Career.GUARD_NAME]), last, age])
+		var way := "here" if planet == at else "%2.0f %d" % [Career.voyages.ly[at][planet], Career.voyages.jumps[at][planet]]
+		lines.append(" %s %-16s %-4s  ~%-3d %-12s %3d  %s" % [LETTERS[planet], _places[planet], way, snappedi(100.0 * known[Career.MAKES], 10),
+			"-" if known[Career.GUARD_NAME] == Career.NOBODY else called(known[Career.GUARD_NAME]), age, last])
+	var far := Career.planets - near.size() - int(at != Career.HOME)
+	if far > 0:
+		lines.append("  Out of reach: %d more planets." % far)
 	return "\n".join(lines)
 
 
@@ -176,9 +187,9 @@ func _expedition(life: Life, now: int) -> void:
 func _warn(deed: Array) -> void:
 	if Life.provokes(deed[4]):
 		_say("  Over %d: %s sends for an expedition. It is back there as season %d begins, and goes where that planet has last heard of you." % [
-			STEALTHY, PLACES[deed[3]], deed[0] + 1 + Career.EXPEDITION_LAG])
+			STEALTHY, _places[deed[3]], deed[0] + 1 + Career.EXPEDITION_LAG])
 		_say("  If you are there, it catches you %.0f times in 100." % (
-			100.0 * GovernanceRules.WIN * GovernanceRules.order_fits_chance(Career.SPONSOR_LY)))
+			100.0 * GovernanceRules.WIN))
 
 
 ## His season while he roams.
@@ -186,7 +197,7 @@ func turn(life: Life) -> void:
 	var game := life.game
 	_going = false
 	if game.history.any(func(deed: Array) -> bool: return deed[0] == game.season and deed[1] == "dismissed" and deed[2] == life.you):
-		_say("  The governor of %s no longer needs you. Your land and your seat are gone." % PLACES[game.place[life.you]])
+		_say("  The governor of %s no longer needs you. Your land and your seat are gone." % _places[game.place[life.you]])
 	_expedition(life, game.season)
 	_say(chart(life))
 	_explain("chart")
@@ -194,8 +205,9 @@ func turn(life: Life) -> void:
 	var home := here == Career.HOME
 	if not home:
 		_explain("crew")
-	var to: String = _choice("Go where? %s%ss stay" % ["a to f, " if life.can_go() else "no fuel to go on; ", "" if home else "h home, "],
-		(LETTERS if life.can_go() else "") + ("s" if home else "hs"), "s")[0]
+	var near := "".join(Array(life.reach()).map(func(planet: int) -> String: return LETTERS[planet]))
+	var to: String = _choice("Go where? %s%ss stay" % ["a planet, " if near else "no fuel to go on; ", "" if home else "h home, "],
+		near + ("s" if home else "hs"), "s")[0]
 	if _left:
 		return
 	if to == "h":
@@ -208,6 +220,9 @@ func turn(life: Life) -> void:
 func _go_home(life: Life) -> void:
 	var since := life.game.history.size()
 	life.go_home()
+	if life.game.place[life.you] != Career.HOME:
+		_say("  On the way home you stop at %s." % _places[life.game.place[life.you]])
+		return
 	var deed: Array = life.game.history[since]
 	_say("  Home: %.0f loot put by, less %.0f for crew and fuel." % [100.0 * deed[4], 100.0 * deed[5]])
 
@@ -225,7 +240,7 @@ func _arrive(life: Life) -> void:
 	var here := game.place[life.you]
 	var guard := game.holder[here]
 	var makes := roundi(100.0 * game.output[here])
-	_say("  %s makes %d now. %s Your chance in a raid: %.0f%%." % [PLACES[here].to_upper(), makes, "No band guards it." if guard == Career.NOBODY
+	_say("  %s makes %d now. %s Your chance in a raid: %.0f%%." % [_places[here].to_upper(), makes, "No band guards it." if guard == Career.NOBODY
 		else "%s guards it, crew %.0f%%." % [called(guard), 100.0 * game.force[guard]], 100.0 * life.odds()])
 	_say("  Its governor expects %s." % _mind(life, here, life.you))
 	if makes < 95:
@@ -289,7 +304,7 @@ func _ask_land(life: Life, part: float) -> bool:
 		return false
 	_split = [10, 10, 10, 10]
 	_say("  You have land on %s: %.0f%% of all it makes while your crew is wanted there.
-  A court of four splits the rest: one of them rules, and you have a seat." % [PLACES[life.planet], 100.0 * part])
+  A court of four splits the rest: one of them rules, and you have a seat." % [_places[life.planet], 100.0 * part])
 	return true
 
 
@@ -311,7 +326,7 @@ func at_court(life: Life, pot: float, since: int) -> void:
 		elif deed[3] == life.planet and deed[1] == "hired":
 			_say("  You take on new crew for %.0f." % (100.0 * deed[4]))
 	var guard := game.holder[life.planet]
-	_say("  %s made %.0f%s. The court has %.0f to split." % [PLACES[life.planet], 100.0 * game.output[life.planet], "" if guard == Career.NOBODY
+	_say("  %s made %.0f%s. The court has %.0f to split." % [_places[life.planet], 100.0 * game.output[life.planet], "" if guard == Career.NOBODY
 		else ", and %.0f went to %s for guarding it" % [100.0 * game.share[life.planet] * game.output[life.planet], called(guard)], 100.0 * pot])
 	_explain("court")
 
