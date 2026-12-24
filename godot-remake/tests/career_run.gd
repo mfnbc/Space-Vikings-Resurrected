@@ -16,8 +16,9 @@ const Run = preload("res://tests/evolve_run.gd")
 const BANDS := 80
 const GOVERNORS := 60
 const GENERATIONS := 120
-## Games a generation; how far a copy's dials stray (one standard deviation); the part that are newcomers.
-const GAMES := 14
+## Games a generation, which seat every governor three times; how far a copy's dials stray (one standard deviation); the part that are
+## newcomers.
+const GAMES := 15
 const STRAY := 0.05
 const NEW := 0.05
 ## Every style is seated as often as any other, this many times a game; whoever sets out after them all is not judged.

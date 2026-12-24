@@ -170,8 +170,10 @@ func _refused() -> void:
 	var life := _alone(3)
 	_is("there is no such voyage", not life.go(9) and life.game.place[life.you] == Career.HOME and life.game.fuel[life.you] == Career.TANK)
 	_is("this one there is", life.go(1) and life.game.place[life.you] == 1)
-	_is("not back from there", not life.go(9) and life.game.place[life.you] == 1)
-	life.game.place[life.you] = 9
+	_is("no farther without loot", not life.go(9) and life.game.place[life.you] == 1)
+	life.game.loot[life.you] = 0.1
+	_is("with it, on a full tank", life.go(9) and life.game.place[life.you] == 9)
+	_near("which he has paid for", life.game.loot[life.you], 0.1 - 0.0408, 0.0001)
 	life.game.fuel[life.you] = 32.0
 	life.go_home()
 	_is("half way", life.game.place[life.you] == 4)
@@ -375,7 +377,7 @@ func _money(life: Life) -> void:
 			elif deed[1] == "dead":
 				made -= deed[4] + deed[5]
 		made += _sum(output)
-	_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made - life.wasted, 1e-7)
+	_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made - life.wasted - game.fuel_money, 1e-7)
 	_is("uneven rule makes nothing", life.wasted >= 0.0)
 	if life.court != null:
 		_near("the court's force is whole", _sum(life.court.force), 1.0, 0.2)

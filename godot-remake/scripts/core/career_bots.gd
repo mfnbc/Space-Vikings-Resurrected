@@ -7,6 +7,7 @@ extends RefCounted
 const BandRules = preload("res://scripts/rules/band_rules.gd")
 const Career = preload("res://scripts/core/career.gd")
 const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
+const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 ## Written by tests/career_run.gd: a list of runs, each {"bands", "governors"}, as each run's are used to each other.
 const EVOLVED := "res://data/career_styles.json"
@@ -106,8 +107,14 @@ static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: 
 	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
 
 
+## The fuel a band has when it leaves the place it is at.
+static func filled(game: Career, band: int) -> float:
+	return minf(Career.TANK, game.fuel[band] + game.loot[band] / NewsRules.ENERGY_PRICE)
+
+
+## Where a band may go: from there it could come home without another gain, so nobody is ever stranded.
 static func reach(game: Career, band: int) -> PackedInt32Array:
-	return Career.voyages.reach(game.place[band], game.fuel[band])
+	return Career.voyages.reach(game.place[band], filled(game, band))
 
 
 ## Of two planets within reach drawn at random, the one where a raid promises more by what is known where he is.

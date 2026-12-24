@@ -23,8 +23,9 @@ const LEARNT := {
 	"money": "Money is in hundredths of what a full planet makes in a season.",
 	"chart": "The chart is your ship's book: what the ships that came here had read, not
    what is so today, and how old the last entry is. A voyage is up to %d jumps of
-   up to %.0f light-years, and burns 1 fuel a light-year. Only home sells fuel, so
-   a planet you could not come home from is out of reach." % [Voyages.JUMPS, Voyages.LONGEST_JUMP],
+   up to %.0f light-years, and burns 1 fuel a light-year. Abroad your loot
+   first fills the tank, whether you go or stay. A planet is out of reach if you
+   could not come home from it on that." % [Voyages.JUMPS, Voyages.LONGEST_JUMP],
 	"crew": "Abroad 1/20 of your crew leaves each season. At home you pay for fuel,
    then for crew. Nobody lends: without the fuel to go out and come back your
    band breaks up.",
@@ -205,6 +206,8 @@ func turn(life: Life) -> void:
 	var home := here == Career.HOME
 	if not home:
 		_explain("crew")
+		_say("  A full tank costs %.0f more. On your loot you leave with fuel %.0f." % [
+			100.0 * (Career.TANK - game.fuel[life.you]) * Life.NewsRules.ENERGY_PRICE, Life.Bots.filled(game, life.you)])
 	var near := "".join(Array(life.reach()).map(func(planet: int) -> String: return LETTERS[planet]))
 	var to: String = _choice("Go where? %s%ss stay" % ["a planet, " if near else "no fuel to go on; ", "" if home else "h home, "],
 		near + ("s" if home else "hs"), "s")[0]

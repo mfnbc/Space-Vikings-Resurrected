@@ -23,7 +23,7 @@ const MOST := 100  ## living bands, for the computer's sake only
 const NOBODY := -1
 const HOME := -1
 const SPONSOR_LY := 30.0  ## from a planet to its sponsor, who sends expeditions
-const TANK := 62.0  ## the light-years a ship has fuel for; only home sells any
+const TANK := 62.0  ## the light-years a ship has fuel for; every place sells it, at one price
 ## A full crew is a force of 1: its price, the parts that leave in a season abroad, die in a lost raid, die in an expedition.
 const CREW_PRICE := 0.3
 const OUTFIT := CREW_PRICE + TANK * NewsRules.ENERGY_PRICE  ## what a new band's crew and tank are worth
@@ -74,6 +74,8 @@ var output := _row(planets, 1.0)
 var kept := _row(planets, 0.0)
 var holder := PackedInt32Array(Array(_row(planets, NOBODY)))
 var share := _row(planets, 0.0)
+
+var fuel_money := 0.0  ## what all have paid for fuel abroad; no line tells of it
 
 var _heard: PackedInt32Array  # home's book when people last set out
 ## What each place makes of the names in its book, by name: [danger, the season it is from, word], and to read on from there the
@@ -321,33 +323,40 @@ func _hire(band: int, missing: float, purse: float) -> float:
 	return hire * CREW_PRICE
 
 
+## Fills the tank, as far as `purse` goes. Returns the cost.
+func _fill(band: int, purse: float) -> float:
+	var cost := minf((TANK - fuel[band]) * NewsRules.ENERGY_PRICE, purse)
+	fuel[band] += cost / NewsRules.ENERGY_PRICE
+	return cost
+
+
 ## The next voyage of the shortest way home. A stop is all a band does that season. At home loot is put by, then the tank and after it
 ## the crew are filled as far as his money goes. A band without the fuel to go out and come back breaks up.
 func go_home(band: int) -> void:
-	if voyages.homeward[place[band]] != HOME:
-		travel(band, voyages.homeward[place[band]])
+	travel(band, voyages.homeward[place[band]])
+	if place[band] != HOME:
 		return
-	fuel[band] -= voyages.home_ly[place[band]]
 	var purse := hoard[band] + loot[band]
-	var fill := minf(TANK - fuel[band], purse / NewsRules.ENERGY_PRICE)
-	var refuel := fill * NewsRules.ENERGY_PRICE
+	var refuel := _fill(band, purse)
 	var cost := minf(refuel + _hire(band, 1.0 - force[band], purse - refuel), purse)
-	_bring(books[place[band]], HOME)
 	write("home", band, HOME, loot[band], cost)
 	hoard[band] = purse - cost
 	loot[band] = 0.0
-	fuel[band] += fill
-	place[band] = HOME
 	if voyages.reach(HOME, fuel[band]).is_empty():
 		_die(band)
 
 
-func travel(band: int, planet: int) -> void:
-	fuel[band] -= voyages.ly[place[band]][planet]
+## A voyage, or another season where he is. Before it he fills the tank as far as his loot goes; at home he has none, and filled it
+## when he came.
+func travel(band: int, to: int) -> void:
+	var cost := _fill(band, loot[band])
+	loot[band] -= cost
+	fuel_money += cost
+	fuel[band] -= voyages.ly[place[band]][to]
 	if place[band] == HOME:
 		write("gone", band, HOME)
-	_bring(books[place[band]], planet)
-	place[band] = planet
+	_bring(books[place[band]], to)
+	place[band] = to
 
 
 ## The band tries to take `part` of the output. Whoever loses, it or the protector, loses crew. Returns whether it could.

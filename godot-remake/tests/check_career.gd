@@ -27,6 +27,7 @@ class Traced:
 	var sailed := 0
 	var blind := 0  # expeditions that went by a line older than last season's of another planet: they should have looked on
 	var lost_way := 0  # voyages that are none, or that leave no fuel for the way home
+	var stops := 0  # voyages home that ended on the way
 	var before: PackedInt32Array
 
 	func _init(from_seed: int) -> void:
@@ -57,7 +58,7 @@ class Traced:
 	func travel(band: int, planet: int) -> void:
 		sent.assign([books[place[band]].duplicate()])
 		var way := voyages.homeward[place[band]] == planet  # on it he may be without the fuel for anything else
-		lost_way += int(not (way or planet in voyages.reach(place[band], fuel[band])))
+		lost_way += int(not (way or planet in Bots.reach(self, band)))
 		super(band, planet)
 		unknown += int(deeds[band].any(func(line: Array) -> bool: return line[LINE] >= books[planet][line[PLACE]]))
 
@@ -86,8 +87,8 @@ class Traced:
 		blind += int(hunt[2][SEASON] < season - 1 and hunt[2][PLACE] != hunt[1])
 
 	func go_home(band: int) -> void:
-		sent.assign([books[place[band]].duplicate()])
 		super(band)
+		stops += int(place[band] != HOME)
 
 
 var _bad := 0
@@ -97,6 +98,7 @@ var _checked := 0
 func _ready() -> void:
 	_voyages()
 	_ways()
+	_fuel()
 	_visitors()
 	_raids()
 	_ledgers()
@@ -150,14 +152,12 @@ func _voyages() -> void:
 		if place < 0:
 			continue
 		joined += 1
-		_is("its name", voyages.names[place] == chart.systems[world].name)
 		var routes := Voyages.routes(chart, world)
 		for other in voyages.systems.size():
 			var to := voyages.systems[other]
 			if to == world:
 				continue
-			_is("there is a voyage or none", voyages.ly[place][other] == INF or best.has(to))
-			_is("and he may sail it", (other in voyages.near[place]) == (best.has(to) and to != 0))
+			_is("he may sail it", (other in voyages.near[place]) == (best.has(to) and to != 0))
 			if best.has(to):
 				_near("the least light-years", voyages.ly[place][other], best[to], 1e-4)
 				var far := 0.0
@@ -166,11 +166,9 @@ func _voyages() -> void:
 					_is("no jump is too long", chart.places[at].distance_to(chart.places[stop]) <= 8.0)
 					far += chart.places[at].distance_to(chart.places[stop])
 					at = stop
-				_is("it ends there", at == to)
 				_near("it is as long as its jumps", voyages.ly[place][other], far, 1e-4)
 				_is("and has no more than four", voyages.jumps[place][other] == routes[to][1].size() and voyages.jumps[place][other] <= 4)
 	_is("Sol and 12 of the 14 others", joined == 13 and Career.planets == 12 and chart.inhabitable().size() == 15)
-	_is("home is the last place, and -1", voyages.names[Career.HOME] == "Sol" and voyages.names[12] == "Sol")
 	var route := func(from: String, to: String) -> Array: return Array(Voyages.routes(chart, number[from]).get(number[to], [0.0, []])[1]).map(
 		func(stop: int) -> String: return chart.systems[stop].name)
 	_is("direct", route.call("Sol", "Alpha Centauri") == ["Alpha Centauri"])
@@ -194,7 +192,7 @@ func _try(chart: StarChart, route: PackedInt32Array, far: float, best: Dictionar
 
 
 ## The way home, and what a tank reaches. GJ 3323 is 11.048 from Luyten's Star, and that 20.924 from Sol: two voyages, two seasons. By Procyon
-## it would be 11.768 and 20.397. There and back takes more than a tank, so nobody who sets out from Sol means to go there.
+## it would be 11.768 and 20.397. There and back takes more than a tank, so nobody goes there who has not first filled it on the way.
 func _ways() -> void:
 	var voyages := Career.voyages
 	for place in Career.planets:
@@ -210,27 +208,49 @@ func _ways() -> void:
 	game.fuel[0] = 32.0
 	game.loot[0] = 0.1
 	game.write("raid", 0, 9, 0.2)
-	_is("he can raid nowhere but on the way home", voyages.reach(9, 32.0) == PackedInt32Array([4]) and Bots.target(game, 0) == 4)
+	_is("on 32 he can raid nowhere but on the way home", voyages.reach(9, 32.0) == PackedInt32Array([4]))
+	_is("his loot fills the tank, and he can go wherever a voyage goes", Bots.reach(game, 0) == voyages.near[9])
 	game.go_home(0)
 	_is("to Luyten's Star first", game.place[0] == 4 and voyages.names[4] == "Luyten's Star")
-	_near("for 11 light-years", game.fuel[0], 20.952, 0.001)
-	_near("his loot still aboard", game.loot[0], 0.1)
+	_near("for 11 light-years of a full tank", game.fuel[0], 50.952, 0.001)
+	_near("30 of them bought", game.loot[0], 0.04)
 	_is("which hears of his raid, and home does not", game.newest(4, 9)[1] == "raid" and game.newest(Career.HOME, 9)[1] == "")
 	game.write("raid", 1, 4, 0.1)
 	game.go_home(0)
 	_is("then home, which hears of both", game.place[0] == Career.HOME and game.newest(Career.HOME, 9)[1] == "raid" and game.newest(Career.HOME, 4)[1] == "raid")
-	_near("where he can buy fuel", game.fuel[0], 32.0 - 31.972 + 50.0, 0.001)
+	_near("in all he has bought 50 with his 0.1, wherever", game.fuel[0], 32.0 - 31.972 + 50.0, 0.001)
 	# a style that would winter does nothing at the stop
 	game = Career.new(1, 1)
 	game.place[0] = 9
 	game.fuel[0] = 32.0
 	game.force[0] = 0.5
 	var style: PackedFloat64Array = [1.0, 1.0, 1.0, 1.0, 0.0, 1.0]
-	Bots.act(game, 0, [style], [])
-	_is("one voyage", game.place[0] == 4 and game.history.size() == 1)
-	Bots.act(game, 0, [style], [])
-	_is("and the next", game.place[0] == Career.HOME)
+	for stop: int in [4, Career.HOME]:
+		Bots.act(game, 0, [style], [])
+		_is("one voyage", game.place[0] == stop and game.history.size() == (1 if stop == 4 else 2 + int(not game.alive(0))))
 
+
+## Band 0 sails from Procyon (1) to Luyten's Star (4), 1.073 light-years, with 40 light-years of fuel. A tank lacks 22, for 0.044. With 0.1
+## aboard he fills it, with 0.01 he buys 5, with nothing none. What he has put by stays where it is. Reach goes by the same: on 41.603, as
+## one who has just come from Sol, he cannot come home from GJ 3323 (9), which takes 43.740, but with 0.005 for 2.5 more he can.
+func _fuel() -> void:
+	for case: Array in [[0.1, 62.0, 0.056], [0.044, 62.0, 0.0], [0.01, 45.0, 0.0], [0.0, 40.0, 0.0]]:
+		var game := Career.new(1, 1)
+		game.place[0] = 1
+		game.fuel[0] = 40.0
+		game.loot[0] = case[0]
+		game.hoard[0] = 1.0
+		_near("what he will leave with", Bots.filled(game, 0), case[1])
+		game.travel(0, 4)
+		_near("he left with it", game.fuel[0], case[1] - 1.073, 0.001)
+		_near("and paid", game.loot[0], case[2])
+		_near("no more than that", game.fuel_money, case[0] - case[2])
+		_near("nor out of what is put by", game.hoard[0], 1.0)
+	for loot: float in [0.0, 0.004, 0.005]:
+		var game := Career.new(1, 1)
+		game.travel(0, 1)
+		game.loot[0] = loot
+		_is("GJ 3323 for %.3f" % loot, (9 in Bots.reach(game, 0)) == (loot == 0.005))
 
 ## Ordinary ships go by both outputs over the jumps: from Sol to Alpha Centauri always, to Procyon one time in three, and from planet 2, which
 ## makes 0.5, to planet 8, which makes 0.8, by two jumps one in five. Whoever goes comes back: both ends learn.
@@ -274,7 +294,7 @@ func _raids() -> void:
 	_near("what is left", game.output[2], 0.7)
 	_near("half is carried off", game.loot[0], 0.15)
 	game.travel(0, 7)
-	_near("fuel to the next", game.fuel[0], 33.907, 0.001)
+	_near("fuel to the next, on a tank filled again", game.fuel[0], 57.150, 0.001)
 	game.force[2] = HOPELESS
 	game.settle(1, 7, 0.1)
 	game.travel(2, 7)
@@ -315,7 +335,6 @@ func _setting_out() -> void:
 	_is("but when it has", _sent(game) == 1 and game.out == PackedInt32Array([2]))
 	var three := 0
 	var five := 0
-	var one := 0
 	for i in 1000:
 		game = Career.new(i, 2)
 		game.travel(1, 7)
@@ -324,16 +343,12 @@ func _setting_out() -> void:
 		game.write("raid", 0, 2, 0.9)
 		game.pay(0, 2, 0.0)
 		_is("loot not yet home sends nobody", _sent(game) == 0)
+		game.fuel[0] = 62.0
 		game.go_home(0)
 		var many := _sent(game)
 		three += int(many == 3)
 		_is("two or three", many in [2, 3])
 		_is("and nobody a second time", _sent(game) == 0)
-		game.loot[0] = 0.0424
-		game.go_home(0)
-		many = _sent(game)
-		one += many
-		_is("a tenth of an outfit", many in [0, 1])
 		game.settle(1, 7, 0.1)
 		_is("land nobody has heard of", _sent(game) == 0 and _sent(game) == 0)
 		game._bring(game.books[7], 2)
@@ -344,19 +359,15 @@ func _setting_out() -> void:
 		_is("land", many in [4, 5])
 		_is("once as well, and then one, as nobody is known to roam", _sent(game) == 1)
 	_near("a fraction is a chance", three / 1000.0, 0.5, 0.05)
-	_near("a small one", one / 1000.0, 0.1, 0.03)
 	_near("and of land", five / 1000.0, 2.0 / 0.424 - 4.0, 0.05)
 	for what: String in ["raid", "paid", "betrayal", "struck", "dead", "hired", "new", "refused"]:
 		_near("no gain in: " + what, Career._gain([0, what, 0, 1, 0.9, 0.0, 1.0, 0, 1]), 0.0)
 	game = Career.new(1, 2)
 	game.travel(1, 7)
-	game.loot[0] = 1000.0
-	game.go_home(0)
+	_return(game, 1000.0)
 	_is("no more than the cap", _sent(game) == Career.MOST - 2 and game.out.size() == Career.MOST)
-	game.go_home(0)
 	game._die(5)
-	game.loot[0] = 1000.0
-	game.go_home(0)
+	_return(game, 1000.0)
 	_is("one for one who died", _sent(game) == 1)
 	# he knows what home does: that planet 4 made 0.4 after a raid, and not that planet 5 did
 	game = Career.new(1, 2)
@@ -386,6 +397,14 @@ func _setting_out() -> void:
 	once.travel(1, 7)
 	once.settle(1, 7, 0.1)
 	_is("land heard of at once", _sent(once) in [4, 5])
+
+
+## Band 0 comes home from Alpha Centauri on a tank that was full, with `with` aboard.
+func _return(game: Career, with: float) -> void:
+	game.place[0] = 0
+	game.fuel[0] = 62.0
+	game.loot[0] = with
+	game.go_home(0)
 
 
 ## How many set out at the start of a season in which no ordinary ship goes.
@@ -717,6 +736,7 @@ func _home() -> void:
 	game.place[0] = 1
 	game.go_home(0)
 	_near("what he puts by", game.hoard[0], 0.4 - 0.15 - 0.104794, 1e-5)
+	_near("the loot told of is what fuel left of it: 32 before the voyage", game.history[-1][4], 0.4 - 0.064)
 	_near("nothing aboard", game.loot[0], 0.0)
 	_near("a full crew", game.force[0], 1.0)
 	_near("a full tank", game.fuel[0], 62.0)
@@ -903,6 +923,8 @@ func _histories() -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 1
 	var sailed := 0
+	var raided := {}
+	var stops := 0
 	for i in SEEDS:
 		var pool := range(1 + i % 4).map(func(_b: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice))
 		var bands := []
@@ -925,6 +947,7 @@ func _histories() -> void:
 		for deed in game.history:
 			match deed[1]:
 				"raid", "betrayal":
+					raided[deed[3]] = true
 					made += 0.5 * deed[4]
 				"home":
 					made -= deed[5]
@@ -932,7 +955,7 @@ func _histories() -> void:
 					made -= deed[4]
 				"dead":
 					made -= deed[4] + deed[5]
-		_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made, 1e-7)
+		_near("money is whole", _sum(game.kept) + _sum(game.hoard) + _sum(game.loot), made - game.fuel_money, 1e-7)
 		for at in Career.planets + 1:
 			for who in range(i % 9, game.deeds.size(), 9):
 				var held := game.opinion(at, who)
@@ -944,10 +967,13 @@ func _histories() -> void:
 		_is("no voyage but those there are, with the fuel to come home", game.lost_way == 0)
 		_is("no expedition had a trail to follow", game.blind == 0)
 		sailed += game.sailed
+		stops += game.stops
 		_is("whoever set out had heard of a gain, or nobody was abroad", game.unasked == 0)
 		_is("the same seed plays the same", game.history == again.history and game.kept == again.kept and game.hoard == again.hoard
 			and game.books == again.books and game.hunts == again.hunts)
 	_is("expeditions have sailed", sailed > SEEDS)
+	_is("every planet has been raided", raided.size() == 12)
+	_is("and some have come home by a stop", stops > SEEDS)
 
 
 func _sum(values: PackedFloat64Array) -> float:

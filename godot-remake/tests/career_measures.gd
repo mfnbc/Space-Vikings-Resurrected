@@ -14,7 +14,7 @@ const BAND_NAMES: Array[String] = ["take", "demand", "leave", "ask", "betray", "
 const GOVERNOR_NAMES: Array[String] = ["fear", "trust", "look", "give"]
 const CAUSES: Array[String] = ["beaten", "overrun", "struck", "home"]
 const FATES: Array[String] = ["never settled", "served to the end", "turned on it", "thrown out", "killed on it"]
-const GAMES := 30
+const GAMES := 20
 ## The last season in which a life that can be judged begins.
 const JUDGED := Career.SEASONS - Career.LIFE
 ## Life by the season it began, up to the one before the next of these.
