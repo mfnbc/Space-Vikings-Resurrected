@@ -1,47 +1,36 @@
 extends RefCounted
-## One raider's life among evolved rivals and governors: career.gd until he has land, then the planet's government is one
+## One raider's life among evolved rivals: career.gd until he has land, then the four who hold the country round about have one
 ## small_court.gd with him in a seat that does not rule. He is one band among others, one more in the season he chooses, in a
-## world that has run until then: career.gd's rules and the governors' habits are the same for him as for any. His life ends
-## with his band or after Career.LIFE seasons. Only the court is his alone, a rival's land has none.
+## world that has run until then: career.gd's rules are the same for him as for any. His life ends with his band or after
+## Career.LIFE seasons. Only the court is his alone, a rival's land has none.
 ## The bridge between the two games:
-##   Crew: a full crew is a quarter of the court's force, one seat's worth; the three others share the rest alike.
-##   Back: his seat's force in quarters is his crew on the planet and when he leaves; above one crew does not count.
-##     What his crew loses to raids and expeditions his seat loses, and the men he hires as protector join it.
-##     What the court wears away he cannot hire back: money buys no force there.
+##   Crew: a full crew is a quarter of the court's force, one seat's worth; the three others share the rest alike. Above one crew does
+##     not count. What his crew loses his seat loses, and what the court wears away is gone from his crew.
 ##   Time: one round of the court a season, after the raids of the season, from the season after he got land.
-##   Money: the court splits what the planet made, less the protector's share and tribute paid, times the court's revenue.
-##   Land: his share comes off the top as before, whoever rules, for as long as he holds the post of protector.
-##   Rule: the ruler answers raiders, else the governor's habits do. He may give the post, and the share, to a rival. A post left
-##     empty his crew fills unpaid.
-##   Districts: while he lives there he sees the planet by district (districts.gd), each held by a seat. That is a reading: nothing
-##     is decided by it, and the governor weighs him as he does a rival.
-##   Out: a protector the governor sends away, or who turns on the planet, loses his seat with his land.
-## A `player` is any object with turn(life), at_court(life, pot, since), leaves(), pays_off(life, band, ask),
-## gives_land(life, band, part), and what small_court_bots.gd asks of a person. Held by tests/check_life.gd.
+##   Money: the court splits what four holdings like his bring in, his own as the season left it, times the court's revenue.
+##   Land: his whichever seat rules. He leaves it when he likes, and then has neither land nor seat.
+## A `player` is any object with turn(life), at_home(life), at_court(life, pot, since), takes(life, living), answers(life, site, band,
+## choices), and what small_court_bots.gd asks of a person. Held by tests/check_life.gd.
 
 const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
 const Court = preload("res://scripts/core/small_court.gd")
 const CourtBots = preload("res://scripts/core/small_court_bots.gd")
-const Districts = preload("res://scripts/core/districts.gd")
-const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
 const LAND := 0.5  ## how much the court's revenue depends on an even split
 
 var game: Career
 var you: int  ## his band
-## The styles others set out with, of each band so far, and of each planet's governor. His own place among the bands is not used.
+## The styles others set out with, and of each band so far. In his own place among the bands is himself.
 var pool := []
 var bands := []
-var governors := []
-## While he lives on a planet: its court, his seat there, the planet. Else null, NOBODY, NOBODY.
+## While he has land: its court and his seat there. Else null and NOBODY.
 var court: Court
 var seat := Career.NOBODY
-var planet := Career.NOBODY
-## Money his planet never made, as its rulers split unevenly.
+## Money that was never made, as those who rule split unevenly, and what the three others put in less what they took.
 var wasted := 0.0
+var others := 0.0
 
-var _felt := 0  # how much of the history his seat has felt
 var _styles: Array[PackedFloat64Array] = []
 var _player: Object
 
@@ -50,22 +39,14 @@ func _init(from_seed: int, starts: int = 0) -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([from_seed, "life"])
 	var runs := Bots.evolved()
-	var run: Dictionary = runs[dice.randi_range(0, runs.size() - 1)]
-	for style: Array in run.bands:
+	for style: Array in runs[dice.randi_range(0, runs.size() - 1)]:
 		pool.append(PackedFloat64Array(style))
-	for i in Career.planets:
-		governors.append(PackedFloat64Array(run.governors[dice.randi_range(0, run.governors.size() - 1)]))
 	_styles = CourtBots.table(CourtBots.evolved(LAND), dice)
 	game = Career.new(from_seed)
 	while game.season < starts:
-		Bots.play_season(game, bands, governors, pool)
+		Bots.play_season(game, bands, pool)
 	you = game.set_out()
-	bands.append(pool[0])
-
-
-## Whether a loss or payment brings an expedition.
-static func provokes(amount: float) -> bool:
-	return NewsRules.response_worth(amount, Career.SPONSOR_LY)
+	bands.append(null)
 
 
 func rules() -> bool:
@@ -80,166 +61,103 @@ func over() -> bool:
 func play_season(player: Object) -> void:
 	_player = player
 	var since := game.history.size()
-	var sat := court
-	var ruling := governors.duplicate()
-	if sat != null:
-		ruling[planet] = self
-		if game.holder[planet] == Career.NOBODY and game.alive(you):
-			_take_post(you, 0.0)
+	var held := game.land[you]
+	var crew := game.force[you]
 	var all := bands.duplicate()
 	all[you] = self
-	Bots.play_season(game, all, ruling, pool)
+	Bots.play_season(game, all, pool)
 	bands.append_array(all.slice(bands.size()))
-	if not game.alive(you):
-		_rise()
-	elif court != null:
-		_feel()
-		if court == sat:
-			_hold_court(since)
+	if not game.alive(you) or game.land[you] == Career.NOBODY:
+		court = null
+		seat = Career.NOBODY
+	elif game.land[you] != held:
+		_sit()
+	else:
+		court.force[seat] *= game.force[you] / crew
+		_hold_court(since)
 	_player = null
 
 
-## What Bots asks of a band.
-func act(_game: Career, _band: int) -> void:
-	if court == null:
+# What career_bots.gd asks of a band.
+
+func act(_game: Career, _band: int, all: Array) -> void:
+	_all = all
+	if game.land[you] == Career.NOBODY:
 		_player.turn(self)
-	elif _player.leaves():
-		_leave()
+	else:
+		_player.at_home(self)
 
 
-## What Bots asks of the governor of the planet he lives on.
-func grants(_game: Career, at: int, band: int, part: float) -> bool:
-	var guard := game.holder[at]
-	if rules():
-		if band == you:
-			return true
-		if guard not in [you, band, Career.NOBODY] or not _player.gives_land(self, band, part):
-			return false
-		if guard == you:
-			game.holder[at] = Career.NOBODY
-			game.land[you] = Career.NOBODY
-		return true
-	var granted := guard in [band, Career.NOBODY] and Bots.grants(governors[at], game, at, band, part)
-	if band == you and not granted:
-		_rise()
-	return granted
+func takes(_game: Career, _band: int, living: float) -> bool:
+	return _player.takes(self, living)
 
 
-## His planet by district in season `now`, which has begun.
-func districts(now: int) -> Districts:
-	return Districts.new(game.ledgers[planet], now)
+func answers(_game: Career, site: Array, band: int, choices: Array) -> Array:
+	return _player.answers(self, site, band, choices)
 
 
-func pays(_game: Career, at: int, band: int, ask: float) -> bool:
-	return _player.pays_off(self, band, ask) if rules() else Bots.pays(governors[at], game, at, band, ask)
+# His moves. While he roams a season is go_home, or a visit and then settle, raid or neither; on his land it is raid, leave or neither.
 
+var _all := []
 
-# His moves while he roams: one of go, go_home or neither a season, then on a planet what he likes.
 
 func reach() -> PackedInt32Array:
 	return Bots.reach(game, you)
 
 
 ## Whether he is there now: he can go no farther than any band that means to come home.
-func go(to: int) -> bool:
-	if to in reach():
-		game.travel(you, to)
-	return to == game.place[you]
+func visit(to: int) -> bool:
+	if to == Career.HOME or (to not in reach() and to != game.place[you]):
+		return false
+	game.visit(you, to)
+	return true
 
 
 func go_home() -> void:
 	game.go_home(you)
 
 
-func odds() -> float:
-	return Career.chance(game.force[you], game.help(game.place[you]))
+func settle(site: Array) -> void:
+	game.settle(you, site, "settled")
 
 
-## Asks the governor here for `part` of the output for good.
-func ask_land(part: float) -> bool:
-	var here := game.place[you]
-	if game.holder[here] != Career.NOBODY or not Bots.grants(governors[here], game, here, you, part):
-		return false
-	game.settle(you, here, part)
-	_sit()
-	return true
+func raid(site: Array) -> void:
+	Bots.raid(game, you, site, _all)
 
 
-## Whether the governor here will pay `amount`. If so, it is for him to call Career.pay, and to go or to raid.
-func demand(amount: float) -> bool:
-	var here := game.place[you]
-	if Bots.pays(governors[here], game, here, you, amount):
-		return true
-	game.write("refused", you, here, amount)
-	return false
+func leave() -> void:
+	game.leave(you)
 
 
-## Raids for `amount` of a full season's output, or all there is.
-func raid(amount: float) -> bool:
-	return game.raid(you, game.place[you], clampf((amount - 1e-9) / game.output[game.place[you]], 0.0, 1.0))
-
-
-func _take_post(band: int, part: float) -> void:
-	game.holder[planet] = band
-	game.land[band] = planet
-	game.share[planet] = part
+func holding() -> Array:
+	return game.places[game.land[you]]
 
 
 func _sit() -> void:
-	planet = game.place[you]
 	court = Court.new(hash([game.dice.seed, game.season, "court"]), LAND)
 	seat = (court.ruler + 1) % Court.SEATS
 	var his := game.force[you] / Court.SEATS
 	for other in Court.SEATS:
 		court.force[other] = his if other == seat else (1.0 - his) / (Court.SEATS - 1)
-	_felt = game.history.size()
 
 
-func _rise() -> void:
-	court = null
-	seat = Career.NOBODY
-	planet = Career.NOBODY
-
-
-func _crew() -> float:
-	return minf(1.0, court.force[seat] * Court.SEATS)
-
-
-## What the season did to his crew it does to his seat.
-func _feel() -> void:
-	for deed in game.history.slice(_felt):
-		if deed[2] == you and deed[1] in ["struck", "overrun"]:
-			court.force[seat] *= Career.STRUCK if deed[1] == "struck" else 1.0 - Career.LOSS
-		elif deed[2] == you and deed[1] == "hired":
-			court.force[seat] += deed[4] / Career.CREW_PRICE / Court.SEATS
-	_felt = game.history.size()
-
-
-## The season's money and the court's round. Career.end gave the governor all but the protector's share: of that the court
-## makes what an uneven split leaves of it, and he is paid as the ruler splits.
+## The season's money and the court's round. Career.end gave him what his holding brought in: he puts it to that of the three others, of the
+## sum the court makes what an uneven split leaves of it, and he is paid as the ruler splits.
 func _hold_court(since: int) -> void:
-	var pot := game.output[planet] * (1.0 - (game.share[planet] if game.holder[planet] != Career.NOBODY else 0.0))
-	for deed in game.history.slice(since):
-		pot -= deed[4] if deed[1] == "paid" and deed[3] == planet else 0.0
-	pot = maxf(pot, 0.0)
+	var living: float = holding()[Career.LIVING]
+	var own := living * maxf(1.0 - game.missed[you], 0.0)
+	var pot := own + (Court.SEATS - 1) * living
 	_player.at_court(self, pot, since)
 	var ruler := court.ruler
 	CourtBots.play_round(court, _styles, seat, _player)
 	var made := pot * court.revenue
 	wasted += pot - made
-	game.kept[planet] -= pot - made + made * court.split[seat]
-	game.hoard[you] += made * court.split[seat]
+	others += (Court.SEATS - 1) * living - made * (1.0 - court.split[seat])
+	game.hoard[you] += made * court.split[seat] - own
+	if game.age(you) == Career.LIFE:
+		game.worth[you] = game.hoard[you] + game.loot[you]  # the last season's court counts too
 	if court.ruler != ruler and seat in [ruler, court.ruler]:
-		game.write("rule" if rules() else "fell", you, planet, 0.0, 0.0, game.season - 1)
+		game.write("rule" if rules() else "fell", you, game.place[you], 0.0, 0.0, Career.NOBODY, game.season - 1)
 	elif court.challenger == seat:
-		game.write("failed", you, planet, 0.0, 0.0, game.season - 1)
-	game.force[you] = _crew()
-
-
-## To give up land is to turn on the planet, as for any band. Who gave the post away has none to betray, and walks out.
-func _leave() -> void:
-	if game.land[you] != Career.NOBODY:
-		game.betray(you)
-	else:
-		game.write("left", you, planet)
-	_rise()
+		game.write("failed", you, game.place[you], 0.0, 0.0, Career.NOBODY, game.season - 1)
+	game.force[you] = minf(1.0, court.force[seat] * Court.SEATS)

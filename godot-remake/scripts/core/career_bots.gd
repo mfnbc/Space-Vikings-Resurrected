@@ -1,38 +1,29 @@
 extends RefCounted
-## One way of playing career.gd for all bands and one for all governors: a style is a few dials in 0..1, one line of logic
-## each, and nothing looks ahead by playing on. Which dials do well is left to evolve (tests/career_run.gd).
-## A person may stand in either list where a style would: any object with act(game, band) among the bands, or with
-## grants(game, planet, band, part) and pays(game, planet, band, ask) among the governors.
+## One way of playing career.gd for all bands: a style is a few dials in 0..1, one line of logic each, and nothing looks ahead by
+## playing on. Which dials do well is left to evolve (tests/career_run.gd). What the raided do has no dials: they answer as is cheapest
+## to themselves, as in exercises/land_and_ruin.py.
+## A person may stand in the list where a style would: any object with act(game, band, bands), takes(game, band, living) and
+## answers(game, site, band, choices).
 
-const BandRules = preload("res://scripts/rules/band_rules.gd")
 const Career = preload("res://scripts/core/career.gd")
-const GovernanceRules = preload("res://scripts/rules/governance_rules.gd")
-const LandRules = preload("res://scripts/rules/land_rules.gd")
 const NewsRules = preload("res://scripts/rules/news_rules.gd")
 
-## Written by tests/career_run.gd: a list of runs, each {"bands", "governors"}, as each run's are used to each other.
+## Written by tests/career_run.gd: a list of runs, each a list of styles that are used to each other.
 const EVOLVED := "res://data/career_styles.json"
 
 enum {
-	TAKE,  ## the part of a planet's output he takes in a raid, if there is as much where he lands
-	DEMAND,  ## he demands tribute first where his danger is above this (times FEARED)
-	LEAVE,  ## how often he leaves when paid; else he raids as well
-	ASK,  ## the share of the output (times LAND) for which he offers to stay as protector
-	BETRAY,  ## how often a season he turns on the planet that gave him land (times TURNS)
-	WINTER,  ## he goes home when his crew is below this
+	LEAST,  ## the least living of an empty place he settles on or lets himself be given
+	RAID,  ## how often he raids where he has not settled
+	FEUD,  ## how often a season he raids though he has land
+	WINTER,  ## he goes home when crew or fitness is below this part of what it can be, and rests there until he is fit
 	BAND_DIALS,
 }
-enum {
-	FEAR,  ## he pays up to this (times 2) of what he expects to lose to a raid
-	TRUST,  ## how much a doubtful word counts against a grant: 0 not at all, 1 squared
-	LOOK,  ## how much of HORIZON he counts when he weighs lasting harm
-	GIVE,  ## the largest share of the output (times LAND) he grants
-	GOVERNOR_DIALS,
-}
 
-const FEARED := 0.5
-const LAND := 0.5
-const TURNS := 0.2
+const HORIZON := 20.0  ## seasons the raided look ahead
+const ENOUGH := 1.05  ## how much better than raiding a gift must be that he then keeps quiet
+
+## What a raid finds in a country nobody has told of: the living of the best of its holdings, on average.
+static var promise := _promise()
 
 
 static func evolved() -> Array:
@@ -46,66 +37,61 @@ static func random_style(dials: int, dice: RandomNumberGenerator) -> PackedFloat
 	return style
 
 
-## A whole game. For `bands`, `governors` and `pool` see play_season.
-static func play(game: Career, bands: Array, governors: Array, pool: Array) -> Career:
+static func _promise() -> float:
+	var sum := 0.0
+	for i in 1000:
+		var above := 1.0 - pow((i + 0.5) / 1000.0, log(1.0 - Career.GOOD) / log(0.5))
+		sum += (1.0 - pow(1.0 - Career.HELD * above, Career.COUNTRY)) / 1000.0
+	return sum
+
+
+## A whole game. For `bands` and `pool` see play_season.
+static func play(game: Career, bands: Array, pool: Array) -> Career:
 	while game.season < Career.SEASONS:
-		play_season(game, bands, governors, pool)
+		play_season(game, bands, pool)
 	return game
 
 
 ## `bands` has the style of each band by its number. Those who set out without one have one of `pool`, which is added to it.
-static func play_season(game: Career, bands: Array, governors: Array, pool: Array) -> void:
+static func play_season(game: Career, bands: Array, pool: Array) -> void:
 	game.begin()
 	while bands.size() < game.force.size():
 		bands.append(pool[game.dice.randi_range(0, pool.size() - 1)])
-	for planet in Career.planets:
-		if game.holder[planet] != Career.NOBODY and not _granted(governors[planet], game, planet, game.holder[planet], game.share[planet]):
-			game.dismiss(planet)
 	var order := game.out.duplicate()
 	var first := game.dice.randi()
 	for i in order.size():
-		act(game, order[(first + i) % order.size()], bands, governors)
+		act(game, order[(first + i) % order.size()], bands)
 	game.end()
 
 
 ## One band's season: a person's own, or what the style does.
-static func act(game: Career, band: int, bands: Array, governors: Array) -> void:
+static func act(game: Career, band: int, bands: Array) -> void:
 	if not game.alive(band):
 		return
 	if bands[band] is Object:
-		bands[band].act(game, band)
+		bands[band].act(game, band, bands)
 		return
 	var style: PackedFloat64Array = bands[band]
 	if game.land[band] != Career.NOBODY:
-		if game.dice.randf() < style[BETRAY] * TURNS:
-			game.betray(band)
+		if game.dice.randf() < style[FEUD]:
+			raid(game, band, prey(game, band), bands)
 		return
-	if game.place[band] != Career.HOME and (reach(game, band).is_empty() or game.force[band] < style[WINTER]):
+	if winters(game, band, style[WINTER]):
 		game.go_home(band)
 		return
-	var planet := target(game, band)
-	game.travel(band, planet)
-	var open: bool = game.holder[planet] == Career.NOBODY or governors[planet] is Object
-	if open and _granted(governors[planet], game, planet, band, style[ASK] * LAND):
-		game.settle(band, planet, style[ASK] * LAND)
-		return
-	if game.opinion(planet, band)[0] > style[DEMAND] * FEARED:
-		var ask := BandRules.LOOT_KEPT * LandRules.haul(game.districts[planet], style[TAKE] * game.output[planet])
-		if _paid(governors[planet], game, planet, band, ask):
-			game.pay(band, planet, ask)
-			if game.dice.randf() < style[LEAVE]:
-				return
-		else:
-			game.write("refused", band, planet, ask)
-	game.raid(band, planet, style[TAKE])
+	game.visit(band, target(game, band, style[LEAST]))
+	var empty := Career.pick(game.known(band), true)
+	if not empty.is_empty() and empty[Career.LIVING] >= style[LEAST]:
+		game.settle(band, empty, "settled")
+	elif game.dice.randf() < style[RAID]:
+		raid(game, band, prey(game, band), bands)
 
 
-static func _granted(governor: Variant, game: Career, planet: int, band: int, part: float) -> bool:
-	return governor.grants(game, planet, band, part) if governor is Object else grants(governor, game, planet, band, part)
-
-
-static func _paid(governor: Variant, game: Career, planet: int, band: int, ask: float) -> bool:
-	return governor.pays(game, planet, band, ask) if governor is Object else pays(governor, game, planet, band, ask)
+static func winters(game: Career, band: int, below: float) -> bool:
+	var sound := game.fit[band] / game.best[band]
+	if game.place[band] == Career.HOME:
+		return sound < below
+	return reach(game, band).is_empty() or minf(game.force[band], sound) < below
 
 
 ## The fuel a band has when it leaves the place it is at.
@@ -118,34 +104,116 @@ static func reach(game: Career, band: int) -> PackedInt32Array:
 	return Career.voyages.reach(game.place[band], filled(game, band))
 
 
-## Of two planets within reach drawn at random, the one where a raid promises more by what is known where he is.
-static func target(game: Career, band: int) -> int:
+## Of two planets drawn at random, of those within reach and the one he is on, the one that promises more.
+static func target(game: Career, band: int, least: float) -> int:
 	var near := reach(game, band)
+	if game.place[band] != Career.HOME:
+		near.append(game.place[band])
 	var first := game.dice.randi_range(0, near.size() - 1)
 	var one := near[first]
 	var two := near[(first + game.dice.randi_range(mini(1, near.size() - 1), near.size() - 1)) % near.size()]
-	return one if game.hopes(band, one) >= game.hopes(band, two) else two
+	return one if hopes(game, band, one, least) >= hopes(game, band, two, least) else two
 
 
-static func pays(style: PackedFloat64Array, game: Career, planet: int, band: int, ask: float) -> bool:
-	return ask <= 2.0 * style[FEAR] * game.opinion(planet, band)[0] * Career.chance(game.force[band], game.help(planet))
+## What a season there promises by the newest he knows, less the fuel: a raid on the richest, or land good enough for him.
+static func hopes(game: Career, band: int, planet: int, least: float) -> float:
+	var here := game.place[band]
+	var line := game.newest(here, planet)
+	var gain: float = game.slip(band) * game.take * maxf(promise, line[Career.RICHEST])
+	var room: float = line[Career.ROOM]
+	return maxf(gain, room if room >= least else 0.0) - (Career.voyages.ly[here][planet] * NewsRules.ENERGY_PRICE if planet != here else 0.0)
 
 
-## Is the band worth `part` of the output as protector? It would spare the planet its own raids, and turn some of the others'
-## away: of all named in the planet's book that it does not say are dead. He takes it that raiders call as often as his own ledger
-## says they have, any he fears as likely as another, that harm heals by RECOVERY, and that the bands he cannot see have full crews.
-static func grants(style: PackedFloat64Array, game: Career, planet: int, band: int, part: float) -> bool:
-	if part > style[GIVE] * LAND:
-		return false
-	var crew := game.force[band]
-	var known := game.opinion(planet, band)
-	var harm := known[0] * Career.chance(crew, 0.0)
-	var feared := int(known[0] > 0.0)
-	var spared := Career.chance(1.0, 0.0) - Career.chance(1.0, crew)
-	for who: int in game.minds(planet):
-		if who != band:
-			var danger := game.opinion(planet, who)[0]
-			harm += danger * spared
-			feared += int(danger > 0.0)
-	var lasting := (1.0 - pow(1.0 - BandRules.RECOVERY, 1.0 + style[LOOK] * (GovernanceRules.HORIZON - 1.0))) / BandRules.RECOVERY
-	return pow(known[1], 2.0 * style[TRUST]) * harm * lasting * game.calls[planet] / (maxi(feared, 1) * maxi(game.season, 1)) > part
+## Whom he raids of those he knows here: the richest, one who pays counting for more as nothing can happen to him there.
+static func prey(game: Career, band: int) -> Array:
+	var best := []
+	var most := 0.0
+	for site: Array in game.known(band):
+		var worth: float = 0.0 if site[Career.HOLDER] == Career.EMPTY else site[Career.LIVING]
+		worth *= 1.0 if game.payers[band].has(site[Career.NUMBER]) else 1.0 / (1.0 + risk() * HORIZON)
+		if worth > most:
+			most = worth
+			best = site
+	return best
+
+
+## The chance that a fit crew is wiped out in a raid.
+static func risk() -> float:
+	return (1.0 - Career.SLIP) * Career.LOSS
+
+
+## He raids a holding, or takes what it pays, and hears its answer.
+static func raid(game: Career, band: int, site: Array, bands: Array) -> void:
+	if site.is_empty():
+		return
+	var pays: bool = game.payers[band].has(site[Career.NUMBER])
+	if not pays:
+		game.raid(band, site)
+	if game.alive(band):
+		answer(game, site, band, bands, pays)
+
+
+## The raided does what is cheapest to him, and the next cheapest if the raider will not have what he is offered.
+static func answer(game: Career, site: Array, band: int, bands: Array, pays: bool) -> void:
+	var all := choices(game, site, band, pays)
+	var holder: int = site[Career.HOLDER]
+	if holder >= 0 and bands[holder] is Object:
+		all = [bands[holder].answers(game, site, band, all)]
+	game.payers[band].erase(site[Career.NUMBER])
+	for choice: Array in all:
+		match choice[1]:
+			"ignore":
+				return
+			"pay":
+				game.payers[band][site[Career.NUMBER]] = true
+				if pays:
+					game.pay(band, site)
+				return
+			"strike":
+				game.strike(site, band)
+				return
+			"find":
+				if takes(game, band, choice[2][Career.LIVING], bands):
+					game.settle(band, choice[2], "given")
+					return
+			"share":
+				if takes(game, band, choice[2], bands):
+					game.divide(band, site, choice[2])
+					return
+
+
+static func takes(game: Career, band: int, living: float, bands: Array) -> bool:
+	if bands[band] is Object:
+		return bands[band].takes(game, band, living)
+	return living > game.places[game.land[band]][Career.LIVING] if game.land[band] != Career.NOBODY else living >= bands[band][LEAST]
+
+
+## What the raided may do, each with what it costs him over HORIZON seasons, the cheapest first: [cost, what, and the place or the
+## living he offers]. How surely the raider comes again he judges by how often he has come. One who asks for his pay is sure to.
+static func choices(game: Career, site: Array, band: int, pays: bool) -> Array:
+	var living: float = site[Career.LIVING]
+	var came := visits(game, site, band)
+	var again := 1.0 if pays else came / (came + 1.0)
+	var all := [[again * Career.SLIP * Career.HARM * living * HORIZON, "ignore", 0], [Career.SLIP * game.take * living * HORIZON, "pay", 0]]
+	var here := game.sites[site[Career.PLANET]] + game.around(site)
+	var own := game.land[band]
+	var his: float = game.places[own][Career.LIVING] if own != Career.NOBODY else 0.0
+	var gain: float = Career.SLIP * game.take * Career.pick(here + [site], false)[Career.LIVING]
+	var need := ENOUGH * maxf(gain / (Career.AWAY + risk() * HORIZON + 0.5 * Career.HARM), his)
+	# giving away a place that is not his costs him nothing, and he offers no better one than will do
+	var enough := here.filter(func(one: Array) -> bool: return one[Career.HOLDER] == Career.EMPTY and one[Career.LIVING] >= need)
+	if not enough.is_empty():
+		all.append([0.0, "find", enough.reduce(func(a: Array, b: Array) -> Array: return b if b[Career.LIVING] < a[Career.LIVING] else a)])
+	if need < living / 2.0:
+		all.append([need * HORIZON, "share", need])
+	# he strikes back only if the raider would then rather stay at home
+	if own != Career.NOBODY and Career.SLIP * game.take * living < his * (Career.AWAY + risk() * HORIZON + Career.HARM):
+		all.append([living * (Career.AWAY + risk() * HORIZON) - Career.SLIP * game.take * his, "strike", 0])
+	all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return all
+
+
+## How often a holding has been raided by a band, or he was beaten off.
+static func visits(game: Career, site: Array, band: int) -> int:
+	return game.deeds[band].filter(func(line: Array) -> bool:
+		return line[Career.SITE] == site[Career.NUMBER] and line[Career.WHAT] in ["raid", "beaten"]).size()

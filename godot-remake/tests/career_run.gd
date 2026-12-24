@@ -1,9 +1,8 @@
 extends Node
-## Lets bands and governors evolve against each other in scripts/core/career.gd, as two populations that never mix: all
-## play in games drawn at random, the better half of each by money are copied with small changes, a few newcomers join.
+## Lets bands evolve among each other in scripts/core/career.gd: all play in games drawn at random, the better half by money are
+## copied with small changes, a few newcomers join.
 ## A band's money is its Career.score, what it had after Career.LIFE seasons or at its death, whenever it set out, and only bands
-## that set out in time to have as many are judged. Controls: "drift", where chance picks the better half; "at once" and
-## "four", other rules for how many set out (career_measures.gd). What came of it is measured and printed there.
+## that set out in time to have as many are judged. Control: "drift", where chance picks the better half. What came of it is measured and printed there.
 ## It is NOT a check: it asserts nothing, prints its tables and quits.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/career_run.tscn
@@ -14,21 +13,18 @@ const Measures = preload("res://tests/career_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
 const BANDS := 80
-const GOVERNORS := 60
 const GENERATIONS := 120
-## Games a generation, which seat every governor three times; how far a copy's dials stray (one standard deviation); the part that are
-## newcomers.
+## Games a generation; how far a copy's dials stray (one standard deviation); the part that are newcomers.
 const GAMES := 15
 const STRAY := 0.05
 const NEW := 0.05
 ## Every style is seated as often as any other, this many times a game; whoever sets out after them all is not judged.
 const SEATINGS := 5
-## Styles kept of each evolved run's bands and governors for a person to live among: copies of its best, never newcomers.
+## Styles kept of each evolved run for a person to live among: copies of its best, never newcomers.
 const SAVED := 8
 
 var kinds := {"evolved": 6, "drift": 12}
-## Runs to evolve, each {"kind", "run"}; _evolve adds "bands" and "governors", each a list of the populations at each of
-## Measures.SHOWN.
+## Runs to evolve, each {"kind", "run"}; _evolve adds "bands", a list of the populations at each of Measures.SHOWN.
 var _runs: Array[Dictionary] = []
 var _games: Array[Dictionary] = []  # of all runs in one generation
 
@@ -48,15 +44,11 @@ func _ready() -> void:
 
 ## Writes what each evolved run bred to Bots.EVOLVED.
 func _save() -> void:
-	var runs := []
-	for run in _runs.filter(func(one: Dictionary) -> bool: return one.kind == "evolved"):
-		var lists := []
-		for who: String in ["bands", "governors"]:
-			var people: Array = run[who][Measures.LAST]
-			var first := ceili(people.size() * NEW)
-			lists.append("\t\t\"%s\": [\n\t\t\t%s\n\t\t]" % [who, ",\n\t\t\t".join(people.slice(first, first + SAVED).map(
-				func(style: PackedFloat64Array) -> String: return "[%s]" % ", ".join(Array(style).map(func(dial: float) -> String: return "%.3f" % dial))))])
-		runs.append("\t{\n%s\n\t}" % ",\n".join(lists))
+	var runs := _runs.filter(func(one: Dictionary) -> bool: return one.kind == "evolved").map(func(run: Dictionary) -> String:
+		var people: Array = run.bands[Measures.LAST]
+		var first := ceili(people.size() * NEW)
+		return "\t[\n\t\t%s\n\t]" % ",\n\t\t".join(people.slice(first, first + SAVED).map(func(style: PackedFloat64Array) -> String:
+			return "[%s]" % ", ".join(Array(style).map(func(dial: float) -> String: return "%.3f" % dial)))))
 	var file := FileAccess.open(Bots.EVOLVED, FileAccess.WRITE)
 	file.store_string("[\n%s\n]\n" % ",\n".join(runs))
 
@@ -67,75 +59,57 @@ func _evolve() -> void:
 		var dice := RandomNumberGenerator.new()
 		dice.seed = hash([run.kind, run.run])
 		run.dice = dice
-		run.people = [range(BANDS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice)),
-			range(GOVERNORS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.GOVERNOR_DIALS, dice))]
+		run.people = range(BANDS).map(func(_i: int) -> PackedFloat64Array: return Bots.random_style(Bots.BAND_DIALS, dice))
 		run.bands = []
-		run.governors = []
 	for generation in GENERATIONS + 1:
 		_games.clear()
 		for run in _runs:
 			if generation in Measures.SHOWN:
-				run.bands.append(run.people[0])
-				run.governors.append(run.people[1])
+				run.bands.append(run.people)
 			run.games = [] if run.kind == "drift" else _seated(run)
 			_games.append_array(run.games)
 		Run.parallel(_play, _games.size())
 		for run in _runs:
-			var scores := _scores(run)
-			run.people = [_next(run.people[0], scores[0], run.dice), _next(run.people[1], scores[1], run.dice)]
+			run.people = _next(run.people, _scores(run), run.dice)
 
 
 ## The games of a run in a generation: who has which seat, by number, and the seed.
 func _seated(run: Dictionary) -> Array[Dictionary]:
 	var games: Array[Dictionary] = []
-	var posts := []
 	for turn in GAMES:
 		var who := []
 		for seating in SEATINGS:
 			who.append_array(Run.shuffled(BANDS, run.dice))
-		# a list of whole shuffles seats every governor equally often
-		if posts.is_empty():
-			posts = Run.shuffled(GOVERNORS, run.dice)
-		games.append({"kind": run.kind, "people": run.people, "who": who, "where": posts.slice(0, Career.planets), "seed": run.dice.randi()})
-		posts = posts.slice(Career.planets)
+		games.append({"people": run.people, "who": who, "seed": run.dice.randi()})
 	return games
 
 
-## Leaves "lives", the band and money of each that is judged, and "kept", by planet.
+## Leaves "lives", the band and money of each that is judged.
 func _play(index: int) -> void:
 	var seats := _games[index]
-	var who: Array = seats.who
-	var bands: Array = seats.people[0]
-	var governors: Array = seats.people[1]
-	var game := Bots.play(Measures.career_of(seats.kind, seats.seed), who.map(func(i: int) -> PackedFloat64Array: return bands[i]),
-		seats.where.map(func(i: int) -> PackedFloat64Array: return governors[i]), bands)
+	var game := Bots.play(Career.new(seats.seed), seats.who.map(func(i: int) -> PackedFloat64Array: return seats.people[i]), seats.people)
 	seats.lives = []
-	for band in mini(who.size(), game.force.size()):
+	for band in mini(seats.who.size(), game.force.size()):
 		if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
-			seats.lives.append([who[band], game.score(band)])
-	seats.kept = game.kept
+			seats.lives.append([seats.who[band], game.score(band)])
 
 
-## The mean money of a life of every band style, and the money of every governor.
-func _scores(run: Dictionary) -> Array[PackedFloat64Array]:
-	var result: Array[PackedFloat64Array] = [PackedFloat64Array(), PackedFloat64Array()]
-	result[0].resize(BANDS)
-	result[1].resize(GOVERNORS)
+## The mean money of a life of every style.
+func _scores(run: Dictionary) -> PackedFloat64Array:
+	var result := PackedFloat64Array()
+	result.resize(BANDS)
 	if run.kind == "drift":
-		for list in result:
-			for i in list.size():
-				list[i] = run.dice.randf()
+		for i in BANDS:
+			result[i] = run.dice.randf()
 		return result
 	var lives := PackedInt32Array()
 	lives.resize(BANDS)
 	for seats: Dictionary in run.games:
 		for life: Array in seats.lives:
-			result[0][life[0]] += life[1]
+			result[life[0]] += life[1]
 			lives[life[0]] += 1
-		for i in Career.planets:
-			result[1][seats.where[i]] += seats.kept[i]
 	for i in BANDS:
-		result[0][i] /= maxi(lives[i], 1)
+		result[i] /= maxi(lives[i], 1)
 	return result
 
 

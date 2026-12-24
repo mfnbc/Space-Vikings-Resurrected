@@ -17,32 +17,34 @@ const Play = preload("res://tests/life_play.gd")
 
 const GAMES := 300
 const TWINS := 3000
-const CAUSES := {"beaten": "in a raid", "overrun": "on land", "struck": "by an expedition", "home": "at home"}
 const ALWAYS := 0.0
 const NEVER := 2.0
+const FIRST := 5  ## seasons that are the first few
+const WEARS: Array[float] = [0.0, 0.5, 1.0, 2.0]  ## in parts of Career.WEAR
 const NEAR := 10  ## bands that set out in as many seasons up to his are those he is compared with
-const NAME := 3  ## raids won that make a name
+const GOOD := 0.5  ## the least land a habit settles for
+## The habits that are tried under other wear too.
+const RAIDS := {"settle at once": 0, "raid once, settle": 1, "raid 2 times, settle": 2, "raid 3 times, settle": 3, "raid 5 times, settle": 5,
+	"raid 8 times, settle": 8, "raid for life, stay out": 999}
 
-## By name: the loss he raids for, whether he takes each loot home, the raids he wins before he asks for land, the share he
-## asks, and the chance alone above which he challenges a ruler (promising each backer a quarter). As ruler he pays the
-## strongest seat 30%, keeps his word, pays a raider what he may lose and keeps the post, or with "post" gives it away. With
-## "tribute" he demands half of what a raid may take before he raids, and leaves when paid.
+## By name: the raids he tries before he takes land, whether he takes each loot home, the chance alone above which he challenges a
+## ruler (promising each backer a quarter), and the fitness below which he rests at home. As ruler he pays the strongest seat 30% and
+## keeps his word.
 const HABITS := {
 	"do nothing": [],
-	"raid hard, stay out": [1.0, false, 999, 0.0, NEVER],
-	"raid hard, take it home": [1.0, true, 999, 0.0, NEVER],
-	"raid a little, take it home": [0.18, true, 999, 0.0, NEVER],
-	"ask at once, serve": [0.18, true, 0, 0.1, NEVER],
-	"a name, ask, serve": [1.0, true, NAME, 0.1, NEVER],
-	"ask at once, challenge always": [0.18, true, 0, 0.1, ALWAYS],
-	"a name, ask, challenge always": [1.0, true, NAME, 0.1, ALWAYS],
-	"ask at once, challenge above 60%": [0.18, true, 0, 0.1, 0.6],
-	"a name, ask, challenge above 60%": [1.0, true, NAME, 0.1, 0.6],
-	"a name, ask 25%, challenge above 60%": [1.0, true, NAME, 0.25, 0.6],
-	"a name, live on tribute": [1.0, true, 999, 0.0, NEVER, "tribute"],
-	"ask at once, above 60%, give the post": [0.18, true, 0, 0.1, 0.6, "post"],
+	"settle at once": [0, false, NEVER, 0.0],
+	"raid once, settle": [1, false, NEVER, 0.0],
+	"raid 2 times, settle": [2, false, NEVER, 0.0],
+	"raid 3 times, settle": [3, false, NEVER, 0.0],
+	"raid 5 times, settle": [5, false, NEVER, 0.0],
+	"raid 8 times, settle": [8, false, NEVER, 0.0],
+	"raid for life, stay out": [999, false, NEVER, 0.0],
+	"raid for life, take it home": [999, true, NEVER, 0.0],
+	"raid for life, rest when unfit": [999, true, NEVER, 0.8],
+	"settle at once, challenge always": [0, false, ALWAYS, 0.0],
+	"settle at once, challenge above 60%": [0, false, 0.6, 0.0],
 	"Enter at every question": ["play"],
-	"as the evolved do, serve": ["twin"],
+	"as the evolved do": ["twin"],
 }
 
 
@@ -50,51 +52,53 @@ class Habit:
 	extends RefCounted
 	var dials: Array
 	var seat := 0  # at court
-	var visits := 0  # of rivals who want something of him as ruler
 
 	func _init(of: Array) -> void:
 		dials = of
 
 	func turn(life: Life) -> void:
 		var game := life.game
-		var here := game.place[life.you]
+		var you := life.you
 		if dials.is_empty():
 			return
-		if here != Career.HOME and (life.reach().is_empty() or game.force[life.you] < 0.5 or (dials[1] and game.loot[life.you] > 0.0)):
+		if game.place[you] == Career.HOME and game.fit[you] < dials[3] * game.best[you]:
+			return
+		if game.place[you] != Career.HOME and (life.reach().is_empty() or minf(game.force[you], game.fit[you] / game.best[you]) < maxf(0.5, dials[3])
+				or (dials[1] and game.loot[you] > 0.0)):
 			life.go_home()
 			return
-		var best := life.reach()[0]
+		var least := GOOD if settles(life) else INF
+		var best := life.reach()[0] if game.place[you] == Career.HOME else game.place[you]
 		for to in life.reach():
-			if game.hopes(life.you, to) > game.hopes(life.you, best) + 1e-6:
+			if Bots.hopes(game, you, to, least) > Bots.hopes(game, you, best, least) + 1e-6:
 				best = to
-		life.go(best)
-		var won := game.history.filter(func(deed: Array) -> bool: return deed[2] == life.you and deed[1] == "raid").size()
-		if won >= dials[2] and life.ask_land(dials[3]):
-			return
-		if "tribute" in dials and life.demand(0.5 * Bots.LandRules.haul(game.districts[best], 1.0)):
-			game.pay(life.you, best, 0.5 * Bots.LandRules.haul(game.districts[best], 1.0))
-			return
-		life.raid(dials[0])
+		life.visit(best)
+		var empty := Career.pick(game.known(you), true)
+		if not settles(life):
+			life.raid(Bots.prey(game, you))
+		elif not empty.is_empty() and empty[Career.LIVING] >= GOOD:
+			life.settle(empty)
+
+	func settles(life: Life) -> bool:
+		return life.game.deeds[life.you].filter(func(deed: Array) -> bool: return deed[1] in ["raid", "beaten"]).size() >= dials[0]
+
+	func takes(life: Life, living: float) -> bool:
+		return living >= GOOD and settles(life)
+
+	func answers(_life: Life, _site: Array, _band: int, choices: Array) -> Array:
+		return choices[0]
+
+	func at_home(_life: Life) -> void:
+		pass
 
 	func at_court(life: Life, _pot: float, _since: int) -> void:
 		seat = life.seat
-
-	func leaves() -> bool:
-		return false
-
-	func pays_off(life: Life, band: int, ask: float) -> bool:
-		visits += 1
-		return Bots.pays([0.5, 0.0, 0.0, 0.0], life.game, life.planet, band, ask)
-
-	func gives_land(_life: Life, _band: int, _part: float) -> bool:
-		visits += 1
-		return "post" in dials
 
 	func shares(court: Court) -> PackedFloat64Array:
 		return CourtBots.shares([0.3, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0], court)
 
 	func promise(court: Court) -> float:
-		return 0.25 if Court.chance(court.force, seat, court.ruler, [0, 0, 0, 0]) > dials[4] else -1.0
+		return 0.25 if Court.chance(court.force, seat, court.ruler, [0, 0, 0, 0]) > dials[2] else -1.0
 
 	func side(court: Court, who: int, promised: float) -> int:
 		var on := court.force[who] + court.force[seat]
@@ -104,32 +108,32 @@ class Habit:
 ## Does by a person's moves what career_bots.gd does with a style. At court he serves.
 class Twin:
 	extends Habit
-	var life: Life
 	var style: PackedFloat64Array
 
-	func _init(of: Life, by: PackedFloat64Array) -> void:
-		super([0.0, false, 0, 0.0, NEVER])
-		life = of
+	func _init(by: PackedFloat64Array) -> void:
+		super([0, false, NEVER, 0.0])
 		style = by
 
-	func turn(_life: Life) -> void:
+	func turn(life: Life) -> void:
 		var game := life.game
-		if game.place[life.you] != Career.HOME and (life.reach().is_empty() or game.force[life.you] < style[Bots.WINTER]):
+		var you := life.you
+		if Bots.winters(game, you, style[Bots.WINTER]):
 			life.go_home()
 			return
-		var to := Bots.target(game, life.you)
-		life.go(to)
-		if life.ask_land(style[Bots.ASK] * Bots.LAND):
-			return
-		var ask := Bots.BandRules.LOOT_KEPT * Bots.LandRules.haul(game.districts[to], style[Bots.TAKE] * game.output[to])
-		if game.opinion(to, life.you)[0] > style[Bots.DEMAND] * Bots.FEARED and life.demand(ask):
-			game.pay(life.you, to, ask)
-			if game.dice.randf() < style[Bots.LEAVE]:
-				return
-		game.raid(life.you, to, style[Bots.TAKE])
+		life.visit(Bots.target(game, you, style[Bots.LEAST]))
+		var empty := Career.pick(game.known(you), true)
+		if not empty.is_empty() and empty[Career.LIVING] >= style[Bots.LEAST]:
+			life.settle(empty)
+		elif game.dice.randf() < style[Bots.RAID]:
+			life.raid(Bots.prey(game, you))
 
-	func leaves() -> bool:
-		return life.game.dice.randf() < style[Bots.BETRAY] * Bots.TURNS
+	func takes(life: Life, living: float) -> bool:
+		var game := life.game
+		return living > life.holding()[Career.LIVING] if game.land[life.you] != Career.NOBODY else living >= style[Bots.LEAST]
+
+	func at_home(life: Life) -> void:
+		if life.game.dice.randf() < style[Bots.FEUD]:
+			life.raid(Bots.prey(life.game, life.you))
 
 
 ## life_play.gd with nobody at the keys but Enter.
@@ -144,42 +148,43 @@ class Enter:
 
 
 var _dials := []
+var _wear := Career.WEAR
 var _lives: Array[Dictionary] = []
 var _pairs: Array[Array] = []
 
 
 func _ready() -> void:
 	var money := {}
-	print("%d lives each. Money in hundredths of a season (standard error), for the dead what they had put by; the share of lives" % GAMES)
-	print("that end early, the median age, and of what; median age at the first land and rule; the")
-	print("share of lives he ends richer than all who set out in the %d seasons up to his (rivals); the share of first challenges won;" % NEAR)
-	print("seasons ruled; what rivals asked of him as ruler")
-	print("%-38s %-12s %6s  %4s  %-10s %-42s %-10s %-10s %6s %6s %6s" % ["", "money", "rivals", "wins", "dead", " / ".join(CAUSES.values()), "land",
-		"rule", "ruled", "first", "asked"])
+	print("%d lives each. Money in hundredths of a season of the best land (standard error), for the dead what they had put by; what all who set out" % GAMES)
+	print("in the %d seasons up to his have (rivals), and the share of lives he ends richer than each; the share that die, get land and rule, with the" % NEAR)
+	print("median season of it; raids tried; what the crew's fitness is at the end; seasons ruled")
+	print("%-38s %-12s %6s  %4s  %-10s %-10s %-10s %6s %5s %6s" % ["", "money", "rivals", "wins", "dead", "land", "rule", "raids", "fit", "ruled"])
 	for named: String in HABITS:
-		_dials = HABITS[named]
-		_lives.clear()
-		_lives.resize(GAMES)
-		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_lead, GAMES, -1, true))
+		_lead_all(HABITS[named])
 		money[named] = _all("money")
-		var tried := _lives.filter(func(life: Dictionary) -> bool: return life.first >= 0)
-		print("%-38s %4.0f (%2.0f)    %6.0f  %3.0f%%  %-10s %-42s %-10s %-10s %6.1f %6s %6.1f" % [named, Measures.mean(money[named]),
+		print("%-38s %5.0f (%2.0f)   %6.0f  %3.0f%%  %-10s %-10s %-10s %6.1f %4.0f%% %6.1f" % [named, Measures.mean(money[named]),
 			Measures.deviation(money[named]) / sqrt(GAMES), Measures.mean(_all("rivals")), 100.0 * Measures.mean(_all("won")), _when("dead"),
-			" / ".join(CAUSES.keys().map(func(cause: String) -> String: return "%.0f%%" % (100.0 * _all("cause").count(cause) / GAMES))), _when("land"),
-			_when("rule"), Measures.mean(_all("ruled")), "-" if tried.is_empty() else "%.0f%%" % (100.0 * Measures.mean(
-				tried.map(func(life: Dictionary) -> float: return life.first))), Measures.mean(_all("visits"))])
-	print("\nAt the same seed: how often the habit of the row is richer than that of the column (columns in the order of rows), and best")
-	for one: String in HABITS:
-		var line := "%-38s" % one
-		var best := 0
-		for other: String in HABITS:
-			line += " %4.0f" % (100.0 * range(GAMES).filter(func(i: int) -> bool: return money[one][i] > money[other][i]).size() / GAMES)
-		for i in GAMES:
-			best += int(HABITS.keys().all(func(other: String) -> bool: return money[one][i] >= money[other][i]))
-		print(line + "  best %.0f%%" % (100.0 * best / GAMES))
+			_when("land"), _when("rule"), Measures.mean(_all("raids")), 100.0 * Measures.mean(_all("fit")), Measures.mean(_all("ruled"))])
+	print("\nBY THE WEAR OF A SEASON IN SPACE: the money of the same habits (standard error), and in brackets after %d seasons" % FIRST)
+	print("  %-26s" % "" + "".join(WEARS.map(func(part: float) -> String: return "%-22.3f" % (part * Career.WEAR))))
+	for named: String in RAIDS:
+		var line := "  %-26s" % named
+		for part in WEARS:
+			_wear = part * Career.WEAR
+			_lead_all(HABITS[named])
+			line += "%-22s" % ("%.0f (%.0f) [%.0f]" % [Measures.mean(_all("money")), Measures.deviation(_all("money")) / sqrt(GAMES), Measures.mean(_all("early"))])
+		print(line)
+	_wear = Career.WEAR
 	_twins()
 	print("done")
 	get_tree().quit()
+
+
+func _lead_all(dials: Array) -> void:
+	_dials = dials
+	_lives.clear()
+	_lives.resize(GAMES)
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_lead, GAMES, -1, true))
 
 
 func _all(what: String) -> Array:
@@ -187,7 +192,7 @@ func _all(what: String) -> Array:
 
 
 ## A person by evolved dials beside a band with the same that sets out with him, each up to his first land. Then the person's court is left out and his
-## seat played as a rival's, so that the money at the end is a protector's for both.
+## seat played as a rival's, so that the money at the end is a holder's for both.
 func _twins() -> void:
 	_pairs.clear()
 	_pairs.resize(TWINS)
@@ -206,7 +211,7 @@ func _twin(index: int) -> void:
 	var life := Life.new(index, _starts(index))
 	var game := life.game
 	var style: PackedFloat64Array = life.pool[index % life.pool.size()]
-	var person := Twin.new(life, style)
+	var person := Twin.new(style)
 	var pair := [{}, {}]
 	var seats := [life.you, game.set_out()]
 	life.bands[life.you] = style
@@ -216,12 +221,12 @@ func _twin(index: int) -> void:
 		if life.court == null and game.alive(life.you) and early[0] < 0.0:
 			life.play_season(person)
 		else:
-			Bots.play_season(game, life.bands, life.governors, life.pool)
+			Bots.play_season(game, life.bands, life.pool)
 		for i in 2:
 			if early[i] < 0.0 and (game.land[seats[i]] != Career.NOBODY or not game.alive(seats[i])):
 				early[i] = 100.0 * game.score(seats[i])
 	for i in 2:
-		var told := {"raids": 0.0, "beaten": 0.0, "paid": 0.0, "home": 0.0, "struck": 0.0}
+		var told := {"raids": 0.0, "beaten": 0.0, "paid": 0.0, "home": 0.0}
 		var landed := Career.LIFE
 		var died := Career.LIFE
 		for deed in game.deeds[seats[i]]:
@@ -229,7 +234,7 @@ func _twin(index: int) -> void:
 			if deed[1] == "dead":
 				died = age
 				break
-			if deed[1] == "land":
+			if deed[1] in Career.LANDED:
 				landed = mini(landed, age)
 			if landed == Career.LIFE and (deed[1] in told or deed[1] == "raid"):
 				told["raids" if deed[1] == "raid" else deed[1]] += 1.0
@@ -256,38 +261,36 @@ func _starts(index: int) -> int:
 func _lead(index: int) -> void:
 	var life: Life
 	var ruled := 0.0
-	var visits := 0.0
+	var early := -1.0
 	if _dials == ["play"]:
 		var play := Enter.new()
 		life = play.live(index, _starts(index))
 		play.free()
 	else:
 		life = Life.new(index, _starts(index))
-		var habit := Twin.new(life, life.pool[index % life.pool.size()]) if _dials == ["twin"] else Habit.new(_dials)
+		life.game.wear = _wear
+		var habit := Twin.new(life.pool[index % life.pool.size()]) if _dials == ["twin"] else Habit.new(_dials)
 		while not life.over():
 			life.play_season(habit)
 			ruled += float(life.rules())
-		visits = habit.visits
+			early = 100.0 * life.game.score(life.you) if life.game.age(life.you) <= FIRST else early
 	var game := life.game
+	var fit := game.fit[life.you]
 	# the others live on
 	while game.age(life.you) < Career.LIFE:
-		Bots.play_season(game, life.bands, life.governors, life.pool)
-	var told := {"dead": -1.0, "cause": "",
-		"money": 100.0 * game.score(life.you), "land": -1.0, "rule": -1.0, "first": -1.0, "ruled": ruled, "visits": visits, "rivals": 0.0, "won": 1.0}
+		Bots.play_season(game, life.bands, life.pool)
+	var told := {"dead": -1.0, "money": 100.0 * game.score(life.you), "land": -1.0, "rule": -1.0, "ruled": ruled, "rivals": 0.0, "won": 1.0,
+		"raids": 0.0, "fit": fit, "early": early}
 	var others := range(life.you).filter(func(band: int) -> bool: return game.age(band) < Career.LIFE + NEAR)
 	for band: int in others:
 		told.rivals += 100.0 * game.score(band) / others.size()
 		told.won *= float(game.score(life.you) > game.score(band))
-	var before := ""
 	for deed in game.deeds[life.you]:
 		var age := float(deed[0] - _starts(index))
-		if deed[1] == "dead":
-			told.dead = age
-			told.cause = before
+		if age >= Career.LIFE:
 			break
-		before = deed[1]
-		if deed[1] in ["land", "rule"] and told[deed[1]] < 0.0:
-			told[deed[1]] = age
-		if deed[1] in ["rule", "failed"] and told.first < 0.0:
-			told.first = float(deed[1] == "rule")
+		var what: String = "land" if deed[1] in Career.LANDED else deed[1]
+		if what in ["dead", "land", "rule"] and told[what] < 0.0:
+			told[what] = age
+		told.raids += float(what in ["raid", "beaten"])
 	_lives[index] = told
