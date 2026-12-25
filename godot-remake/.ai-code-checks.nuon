@@ -1,0 +1,7 @@
+# Checks a model runs on its proposals (ai.nu's project_check): each runs in ai-code's scratch copy with the proposals applied.
+[
+  {name: "checks", description: "Every check of the game's rules and screens (tests/check_*, tests/drive_*) against your proposals: which failed and why, and a count. About a minute.", run: "nu tools/run_checks.nu", timeout: 600}
+  {name: "career_checks", description: "Only the checks of the raider's career: the star chart, bands, settlers, books and a person's life. Under a minute.", run: "nu tools/run_checks.nu star_chart check_career settlers check_life small_court", timeout: 400}
+  {name: "lint", description: "gdlint, by the project's .gdlintrc, on all scripts and tests. Two findings are old and known: orbit_rules.gd (public methods) and check_radar_rules.gd (last_get).", run: "^($nu.cache-dir | path join ai-code gdtoolkit bin gdlint) scripts autoload tests", timeout: 200}
+  {name: "career_measures", description: "The career bred anew and measured: money of a life by raids before settling, raids, bands. It shows what a change of a rule does to the world; compare it with the committed game. About five minutes on a quiet machine.", run: "^timeout 1200 godot --headless --fixed-fps 60 --path . res://tests/career_run.tscn | lines | last 60 | str join (char newline)", timeout: 1300}
+]
