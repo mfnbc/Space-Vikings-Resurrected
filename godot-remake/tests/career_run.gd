@@ -12,10 +12,11 @@ const Career = preload("res://scripts/core/career.gd")
 const Measures = preload("res://tests/career_measures.gd")
 const Run = preload("res://tests/evolve_run.gd")
 
-const BANDS := 80
-const GENERATIONS := 120
+const BANDS := 30
+const GENERATIONS := 40
+const SEASONS := 120  ## of these games, as the later ones of a long game take the most time
 ## Games a generation; how far a copy's dials stray (one standard deviation); the part that are newcomers.
-const GAMES := 15
+const GAMES := 10
 const STRAY := 0.05
 const NEW := 0.05
 ## Every style is seated as often as any other, this many times a game; whoever sets out after them all is not judged.
@@ -87,10 +88,10 @@ func _seated(run: Dictionary) -> Array[Dictionary]:
 ## Leaves "lives", the band and money of each that is judged.
 func _play(index: int) -> void:
 	var seats := _games[index]
-	var game := Bots.play(Career.new(seats.seed), seats.who.map(func(i: int) -> PackedFloat64Array: return seats.people[i]), seats.people)
+	var game := Bots.play(Career.new(seats.seed), seats.who.map(func(i: int) -> PackedFloat64Array: return seats.people[i]), seats.people, SEASONS)
 	seats.lives = []
 	for band in mini(seats.who.size(), game.force.size()):
-		if game.deeds[band][0][Career.SEASON] <= Measures.JUDGED:
+		if game.deeds[band][0][Career.SEASON] <= SEASONS - Career.LIFE:
 			seats.lives.append([seats.who[band], game.score(band)])
 
 

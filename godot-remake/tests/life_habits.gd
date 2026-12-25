@@ -14,10 +14,10 @@ const Life = preload("res://scripts/core/life.gd")
 const Measures = preload("res://tests/evolve_measures.gd")
 const Play = preload("res://tests/life_play.gd")
 
-const GAMES := 300
-const TWINS := 3000
+const GAMES := 100
+const TWINS := 600
 const FIRST := 5  ## seasons that are the first few
-const WEARS: Array[float] = [0.0, 0.5, 1.0, 2.0]  ## in parts of Career.WEAR
+const WEARS: Array[float] = [1.0, 2.0]  ## in parts of Career.WEAR
 const NEAR := 10  ## bands that set out in as many seasons up to his are those he is compared with
 ## The habits that are tried under other wear too.
 const RAIDS := {"settle at once": 0, "raid once, settle": 1, "raid 2 times, settle": 2, "raid 3 times, settle": 3, "raid 5 times, settle": 5,
@@ -68,11 +68,10 @@ class Habit:
 			if Bots.hopes(game, you, to, style) > Bots.hopes(game, you, best, style) + 1e-6:
 				best = to
 		life.visit(best)
-		var empty := Land.pick(game.known(you), true)
 		if not settles(life):
 			life.raid(Bots.prey(game, you))
-		elif takes(life, empty):
-			life.settle(empty)
+		else:
+			Bots.resettle(game, you, life.all)
 		at_home(life)
 
 	func settles(life: Life) -> bool:
@@ -84,6 +83,12 @@ class Habit:
 
 	func answers(_life: Life, _site: Array, _band: int, choices: Array) -> Array:
 		return choices[0]
+
+	func lets(_life: Life, _asked: Dictionary) -> bool:
+		return true
+
+	func at_lodging(_life: Life) -> void:
+		pass
 
 	func at_home(life: Life) -> void:
 		if life.game.land[life.you] != Career.NOBODY:
@@ -106,15 +111,13 @@ class Twin:
 			life.go_home()
 			return
 		life.visit(Bots.target(game, you, style))
-		_live(life, style[Bots.RAID])
-
-	func _live(life: Life, raids: float) -> void:
-		var empty := Land.pick(life.game.known(life.you), true)
-		if takes(life, empty):
-			life.settle(empty)
-		elif life.game.dice.randf() < raids:
-			life.raid(Bots.prey(life.game, life.you))
+		if not Bots.resettle(game, you, life.all) and not Bots.lodge(game, you, style[Bots.LEAST], life.all):
+			_raid(life, style[Bots.RAID])
 		super.at_home(life)
+
+	func _raid(life: Life, often: float) -> void:
+		if life.game.dice.randf() < often:
+			life.raid(Bots.prey(life.game, life.you))
 
 	func takes(life: Life, site: Array) -> bool:
 		var all := []
@@ -123,7 +126,13 @@ class Twin:
 		return Bots.takes(life.game, life.you, site, all)
 
 	func at_home(life: Life) -> void:
-		_live(life, style[Bots.FEUD])
+		if not Bots.resettle(life.game, life.you, life.all):
+			_raid(life, style[Bots.FEUD])
+		super.at_home(life)
+
+	func at_lodging(life: Life) -> void:
+		Bots.resettle(life.game, life.you, life.all)
+		super.at_home(life)
 
 
 ## life_play.gd with nobody at the keys but Enter.

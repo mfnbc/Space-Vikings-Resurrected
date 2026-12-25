@@ -1,20 +1,22 @@
 extends RefCounted
 ## One raider's life among evolved rivals in career.gd. He is one band among others, one more in the season he chooses, in a world that has
 ## run until then: every rule is the same for him as for any. His life ends with his band or after Career.LIFE seasons.
-## A `player` is any object with turn(life), at_home(life), takes(life, site) and answers(life, site, band, choices).
+## A `player` is any object with turn(life) while he roams, at_home(life) on his land, at_lodging(life) on another's, takes(life, site),
+## answers(life, site, band, choices) and lets(life, asked), see settlers.gd.
 ## Held by tests/check_life.gd.
 
 const Bots = preload("res://scripts/core/career_bots.gd")
 const Career = preload("res://scripts/core/career.gd")
+const Settlers = preload("res://scripts/core/settlers.gd")
 
 var game: Career
 var you: int  ## his band
 ## The styles others set out with, and of each band so far. In his own place among the bands is himself while he plays.
 var pool := []
 var bands := []
+var all := []  ## the bands of this season
 
 var _player: Object
-var _all := []  # the bands of this season
 
 
 func _init(from_seed: int, starts: int = 0) -> void:
@@ -37,22 +39,23 @@ func over() -> bool:
 
 func play_season(player: Object) -> void:
 	_player = player
-	var all := bands.duplicate()
+	all = bands.duplicate()
 	all[you] = self
 	Bots.play_season(game, all, pool)
 	bands.append_array(all.slice(bands.size()))
 	_player = null
-	_all = []  # he is among them himself, and would never be freed
+	all = []  # he is among them himself, and would never be freed
 
 
 # What career_bots.gd asks of a band.
 
-func act(_game: Career, _band: int, all: Array) -> void:
-	_all = all
-	if game.land[you] == Career.NOBODY:
+func act(_game: Career, _band: int, _bands: Array) -> void:
+	if game.roams(you):
 		_player.turn(self)
-	else:
+	elif game.land[you] != Career.NOBODY:
 		_player.at_home(self)
+	else:
+		_player.at_lodging(self)
 
 
 func takes(_game: Career, _band: int, site: Array) -> bool:
@@ -63,8 +66,12 @@ func answers(_game: Career, site: Array, band: int, choices: Array) -> Array:
 	return _player.answers(self, site, band, choices)
 
 
-# His moves. While he roams a season is go_home, or a visit and then settle, raid or neither. On his land it is settle (elsewhere), raid,
-# leave or neither. With land he may bring people besides.
+func lets(_game: Career, _band: int, asked: Dictionary) -> bool:
+	return _player.lets(self, asked)
+
+
+# His moves. While he roams a season is go_home, or a visit and then settle, ask to be let in, raid or neither. On his land it is
+# settle (elsewhere), raid, leave or neither, on another's settle, leave or neither. With land he may bring people besides.
 
 func reach() -> PackedInt32Array:
 	return Bots.reach(game, you)
@@ -82,12 +89,22 @@ func go_home() -> void:
 	game.go_home(you)
 
 
-func settle(site: Array) -> void:
-	game.settle(you, site, "settled")
+## Whether he lives there now: somebody else may.
+func settle(site: Array) -> bool:
+	return game.settle(you, site, "settled")
+
+
+## What a holding would let him keep if he lived there: see Settlers.offer.
+func offer(site: Array) -> Array:
+	return Settlers.offer(game, you, game.number_of(game.real(site)))
+
+
+func lodge(site: Array, share: float) -> bool:
+	return Settlers.lodge(game, you, game.number_of(game.real(site)), share, all)
 
 
 func raid(site: Array) -> void:
-	Bots.raid(game, you, site, _all)
+	Bots.raid(game, you, site, all)
 
 
 func bring(money: float) -> void:

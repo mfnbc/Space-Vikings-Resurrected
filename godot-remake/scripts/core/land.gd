@@ -2,10 +2,9 @@ extends RefCounted
 ## A place on a planet, for career.gd: a list, by the names below. It is worth at most what its soil and air allow, and yields what the
 ## people on it make.
 
-## Which planet it is on, the most it can yield in a season, who holds it (a band's number, FOLK or EMPTY), its number once
-## a band has dealt with it, the country around it once somebody who lives there has looked, a list of such places, and its people, as a
-## part of those it can feed.
-enum { PLANET, LIVING, HOLDER, NUMBER, AROUND, PEOPLE }
+## Which planet it is on, the most it can yield in a season, who holds it (a band's number, FOLK or EMPTY), its number once somebody has
+## dealt with it, where on the planet it is (career.gd `cells`), and its people, as a part of those it can feed.
+enum { PLANET, LIVING, HOLDER, NUMBER, CELL, PEOPLE }
 const FOLK := -1
 const EMPTY := -2
 const FEEDS := 600.0  ## the people the best land feeds: a large village, which is a guess
