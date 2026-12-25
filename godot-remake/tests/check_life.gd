@@ -79,6 +79,7 @@ var _pairs: Array[Array] = []
 func _ready() -> void:
 	_refused()
 	_land()
+	_price()
 	_choices()
 	_groups()
 	_lodged()
@@ -178,6 +179,28 @@ func _land() -> void:
 	var gone: WeakRef = weakref(life)
 	life = null
 	_is("a life that is done with is freed", gone.get_ref() == null)
+
+
+## What the screen says 10 more a season cost is what he is charged for them, both in hundredths, and so is what it says will fill his land.
+func _price() -> void:
+	var life := Life.new(3)
+	var game := life.game
+	var play := Asked.new()
+	play._texts.merge(Play.LEARNT)
+	life.play_season(Settler.new())
+	game.hoard[life.you] = 5.0
+	play._bring(life)
+	var told := RegEx.create_from_string("People come for money: (\\d+) for each 10 more").search(play.said)
+	var full := RegEx.create_from_string("of your 500 on people\\? (\\d+) fill your land").search(play.said)
+	_is("he is told both", told != null and full != null)
+	var before := Land.yields(life.holding())
+	life.bring(told.get_string(1).to_int() / 100.0)
+	_near("so much brings 10 more", 100.0 * (Land.yields(life.holding()) - before), 10.0, 0.15)
+	_near("and is what he pays", 100.0 * game.hoard[life.you], 500.0 - told.get_string(1).to_int(), 1e-6)
+	life.bring((full.get_string(1).to_int() - told.get_string(1).to_int()) / 100.0)
+	_near("so much fills his land", life.holding()[Land.PEOPLE], 1.0, 1e-9)
+	_near("and no more", 100.0 * game.hoard[life.you], 500.0 - full.get_string(1).to_int(), 1.0)
+	play.free()
 
 
 ## A raid on the person's land is answered by him, with what a rival would weigh, and costs him what it costs a rival.

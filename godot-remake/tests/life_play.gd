@@ -47,7 +47,7 @@ const LEARNT := {
    season." % [100.0 * Career.CREW, 100.0 * Career.HARM],
 	"bring": "People come for money: %.0f for each 10 more that your land yields a
    season, their keep until the harvest in it. By themselves they grow by %.1f%%
-   a season at most." % [1000.0 * Career.PEOPLE_PRICE, 100.0 * Career.GROWTH],
+   a season at most." % [10.0 * Career.PEOPLE_PRICE, 100.0 * Career.GROWTH],
 }
 var _band := Career.NOBODY  # his
 var _places := Career.voyages.names
@@ -381,7 +381,8 @@ func at_lodging(life: Life) -> void:
 func answers(life: Life, site: Array, band: int, choices: Array) -> Array:
 	var said := {"ignore": "bear it", "pay": "pay him each time", "strike": "raid him in turn", "find": "show him empty land that can yield %d",
 		"share": "give him land that can yield %d of yours"}
-	_say("  %s has raided you, %d times by now. What each answer would cost you:" % [called(band), Life.Bots.visits(life.game, site, band)])
+	_say("  %s has raided you, %d times by now. What each answer would cost you\n  in %d seasons:" % [
+		called(band), Life.Bots.visits(life.game, site, band), Life.Bots.HORIZON])
 	for i in choices.size():
 		var what: String = said[choices[i][1]]
 		if what.contains("%d"):
